@@ -3,6 +3,11 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.1.2] — 2026-12-08
+
+### Corrigido
+- Extração do pacote sem depender só do `ZipArchive` (fallback `tar` / PowerShell no XAMPP)
+
 ## [1.1.1] — 2026-12-08
 
 ### Corrigido
@@ -29,6 +34,7 @@ Versionamento semântico: `MAJOR.MINOR.PATCH`.
 - Atualizador automático via GitHub (preserva usuários, conexões e `data/`)
 - Arquivo `VERSION` e changelog
 
+[1.1.2]: https://github.com/matheusvisual/insight/releases/tag/v1.1.2
 [1.1.1]: https://github.com/matheusvisual/insight/releases/tag/v1.1.1
 [1.1.0]: https://github.com/matheusvisual/insight/releases/tag/v1.1.0
 [1.0.0]: https://github.com/matheusvisual/insight/releases/tag/v1.0.0

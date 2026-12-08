@@ -345,6 +345,125 @@ function insight_find_zip_root(string $extractDir): string
 }
 
 /**
+ * Extrai ZIP: ZipArchive → tar.exe → PowerShell Expand-Archive.
+ *
+ * @return array{ok:bool,method?:string,error?:string,log?:string[]}
+ */
+function insight_unzip(string $zipFile, string $destDir): array
+{
+    $log = [];
+    if (!is_file($zipFile)) {
+        return ['ok' => false, 'error' => 'Arquivo ZIP não encontrado.', 'log' => $log];
+    }
+    if (!is_dir($destDir)) {
+        mkdir($destDir, 0775, true);
+    }
+
+    if (class_exists('ZipArchive')) {
+        $zip = new ZipArchive();
+        $opened = $zip->open($zipFile);
+        if ($opened === true) {
+            $ok = $zip->extractTo($destDir);
+            $zip->close();
+            if ($ok) {
+                return ['ok' => true, 'method' => 'ZipArchive', 'log' => $log];
+            }
+            $log[] = 'ZipArchive::extractTo falhou; tentando fallback…';
+        } else {
+            $log[] = 'ZipArchive::open falhou (código ' . (string) $opened . '); tentando fallback…';
+        }
+    } else {
+        $log[] = 'ZipArchive ausente; tentando tar/PowerShell…';
+    }
+
+    // Windows 10+ / Git: tar extrai .zip
+    $tar = insight_find_executable(['tar.exe', 'tar']);
+    if ($tar !== null) {
+        $cmd = escapeshellarg($tar)
+            . ' -xf ' . escapeshellarg($zipFile)
+            . ' -C ' . escapeshellarg($destDir);
+        $out = [];
+        $code = 0;
+        exec($cmd . ' 2>&1', $out, $code);
+        if ($code === 0 && insight_dir_has_entries($destDir)) {
+            return ['ok' => true, 'method' => 'tar', 'log' => $log];
+        }
+        $log[] = 'tar falhou: ' . implode(' ', $out);
+    }
+
+    // PowerShell Expand-Archive
+    $ps = insight_find_executable(['powershell.exe', 'pwsh.exe', 'powershell']);
+    if ($ps !== null) {
+        $script = 'Expand-Archive -LiteralPath '
+            . "'" . str_replace("'", "''", $zipFile) . "'"
+            . ' -DestinationPath '
+            . "'" . str_replace("'", "''", $destDir) . "'"
+            . ' -Force';
+        $cmd = escapeshellarg($ps)
+            . ' -NoProfile -NonInteractive -Command '
+            . escapeshellarg($script);
+        $out = [];
+        $code = 0;
+        exec($cmd . ' 2>&1', $out, $code);
+        if ($code === 0 && insight_dir_has_entries($destDir)) {
+            return ['ok' => true, 'method' => 'PowerShell', 'log' => $log];
+        }
+        $log[] = 'PowerShell falhou: ' . implode(' ', $out);
+    }
+
+    return [
+        'ok' => false,
+        'error' => 'Não foi possível extrair o ZIP (ZipArchive/tar/PowerShell indisponíveis).',
+        'log' => $log,
+    ];
+}
+
+function insight_dir_has_entries(string $dir): bool
+{
+    if (!is_dir($dir)) {
+        return false;
+    }
+    foreach (scandir($dir) ?: [] as $item) {
+        if ($item !== '.' && $item !== '..') {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** @param list<string> $names */
+function insight_find_executable(array $names): ?string
+{
+    foreach ($names as $name) {
+        $where = [];
+        $code = 0;
+        if (PHP_OS_FAMILY === 'Windows') {
+            exec('where ' . escapeshellarg($name) . ' 2>NUL', $where, $code);
+        } else {
+            exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null', $where, $code);
+        }
+        if ($code === 0 && !empty($where[0]) && is_file($where[0])) {
+            return $where[0];
+        }
+        // Caminhos comuns no Windows
+        if (PHP_OS_FAMILY === 'Windows') {
+            $candidates = [
+                'C:\\Windows\\System32\\' . $name,
+                'C:\\Windows\\SysWOW64\\' . $name,
+                'C:\\Program Files\\PowerShell\\7\\' . $name,
+                'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\' . $name,
+            ];
+            foreach ($candidates as $path) {
+                if (is_file($path)) {
+                    return $path;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/**
  * @return array{ok:bool,version?:string,copied?:int,skipped?:int,backup?:string,error?:string,log?:string[],noop?:bool,remote_version?:string}
  */
 function insight_update_apply(?array $cfg = null, bool $force = false): array
@@ -387,16 +506,18 @@ function insight_update_apply(?array $cfg = null, bool $force = false): array
     }
     $log[] = 'Pacote baixado (' . number_format((int) ($dl['bytes'] ?? 0), 0, ',', '.') . ' bytes).';
 
-    if (!class_exists('ZipArchive')) {
-        return ['ok' => false, 'error' => 'Extensão PHP ZipArchive não está habilitada no servidor.', 'log' => $log];
-    }
-    $zip = new ZipArchive();
-    if ($zip->open($zipFile) !== true) {
-        return ['ok' => false, 'error' => 'Não foi possível abrir o ZIP baixado.', 'log' => $log];
-    }
     mkdir($extractDir, 0775, true);
-    $zip->extractTo($extractDir);
-    $zip->close();
+    $unz = insight_unzip($zipFile, $extractDir);
+    if (!$unz['ok']) {
+        $hint = ' No XAMPP: edite C:\\xampp\\php\\php.ini, deixe extension=zip sem ; e reinicie o Apache.';
+        return [
+            'ok' => false,
+            'error' => ($unz['error'] ?? 'Falha ao extrair ZIP.') . $hint,
+            'log' => array_merge($log, $unz['log'] ?? []),
+        ];
+    }
+    $log = array_merge($log, $unz['log'] ?? []);
+    $log[] = 'Pacote extraído com ' . ($unz['method'] ?? 'zip') . '.';
 
     $root = insight_find_zip_root($extractDir);
     if (!is_file($root . DIRECTORY_SEPARATOR . 'VERSION') && !is_file($root . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php')) {

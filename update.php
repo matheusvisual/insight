@@ -71,6 +71,17 @@ $available = !empty($check['ok']) && !empty($check['update_available']);
         </span>
     </div>
 
+    <?php if (!class_exists('ZipArchive')): ?>
+        <div class="empty-inline" style="padding-bottom:8px">
+            <p>
+                <strong>Aviso:</strong> a extensão <code>zip</code> do PHP não está carregada.
+                O atualizador tenta <code>tar</code>/PowerShell. Para habilitar no XAMPP:
+                em <code>C:\xampp\php\php.ini</code> deixe <code>extension=zip</code> (sem <code>;</code>)
+                e reinicie o Apache.
+            </p>
+        </div>
+    <?php endif; ?>
+
     <?php if (!empty($check['ok'])): ?>
         <div class="list">
             <div class="list-item">
