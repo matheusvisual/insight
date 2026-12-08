@@ -312,7 +312,8 @@ function mix_fiscal_empresas(?int $connectionId = null): array
             COALESCE(CRT, 0) AS CRT,
             COALESCE(RegimeFiscalSimples, 0) AS RegimeFiscalSimples,
             COALESCE(RegFisParaSimples, 0) AS RegFisParaSimples,
-            COALESCE(RegimeEspecialTributacao, 0) AS RegimeEspecialTributacao
+            COALESCE(RegimeEspecialTributacao, 0) AS RegimeEspecialTributacao,
+            UPPER(TRIM(IFNULL(TipoLucro, ''))) AS TipoLucro
             FROM empresas ORDER BY Codigo")->fetchAll(PDO::FETCH_ASSOC);
         $empresas = array_map(static function (array $e): array {
             $regime = mix_fiscal_regime_from_empresa($e);
@@ -326,25 +327,54 @@ function mix_fiscal_empresas(?int $connectionId = null): array
 
 /**
  * @param array<string,mixed> $empresa
- * @return array{regime:string,regime_label:string,is_simples:bool,crt:int}
+ * @return array{regime:string,regime_label:string,is_simples:bool,is_presumido:bool,is_real:bool,crt:int,tipo_lucro:string}
  */
 function mix_fiscal_regime_from_empresa(array $empresa): array
 {
     $crt = (int) ($empresa['CRT'] ?? 0);
+    $tipoLucro = strtoupper(trim((string) ($empresa['TipoLucro'] ?? '')));
     $simplesFlag = (int) ($empresa['RegimeFiscalSimples'] ?? 0) === 1;
     $isSimples = $simplesFlag || in_array($crt, [1, 2], true);
     if ($isSimples) {
         $label = $crt === 2
             ? 'Simples Nacional (excesso sublimite)'
             : 'Simples Nacional';
-        return ['regime' => 'simples', 'regime_label' => $label, 'is_simples' => true, 'crt' => $crt];
+        return [
+            'regime' => 'simples',
+            'regime_label' => $label,
+            'is_simples' => true,
+            'is_presumido' => false,
+            'is_real' => false,
+            'crt' => $crt,
+            'tipo_lucro' => $tipoLucro,
+        ];
     }
-    // CRT 3 = Regime Normal; CRT 0 frequentemente usado como normal neste ERP
+    // TipoLucro: LP = Lucro Presumido · LR = Lucro Real
+    $isPresumido = $tipoLucro === 'LP' || $tipoLucro === 'P';
+    $isReal = $tipoLucro === 'LR' || $tipoLucro === 'R';
+    if (!$isPresumido && !$isReal) {
+        // Sem TipoLucro: trata como presumido (campos *_LP são o padrão MyCommerce fora do Simples)
+        $isPresumido = true;
+    }
+    if ($isPresumido) {
+        return [
+            'regime' => 'presumido',
+            'regime_label' => 'Lucro Presumido',
+            'is_simples' => false,
+            'is_presumido' => true,
+            'is_real' => false,
+            'crt' => $crt,
+            'tipo_lucro' => $tipoLucro ?: 'LP',
+        ];
+    }
     return [
-        'regime' => 'normal',
-        'regime_label' => 'Regime Normal (Lucro Presumido/Real)',
+        'regime' => 'real',
+        'regime_label' => 'Lucro Real',
         'is_simples' => false,
+        'is_presumido' => false,
+        'is_real' => true,
         'crt' => $crt,
+        'tipo_lucro' => $tipoLucro ?: 'LR',
     ];
 }
 
@@ -391,7 +421,32 @@ function mix_fiscal_confronto(int $limit = 80, ?int $connectionId = null, ?int $
     // - NCM/CEST: remove pontos
     // - CSOSN: remove zeros à esquerda (0102 ≡ 102)
     // - Base ICMS sistema = % base; Mix sac_rbc = % redução → base Mix equiv. = 100 - rbc
-    // - Reforma/CBS/IBS: sistema via cbs/ibs; Mix ainda sem view (preenchido via API quando disponível)
+    // - Simples: Cst_*_Simples / Aliq_*_Simples / CST_Simples / IPI
+    // - Presumido: Cst_*_LP / Aliq_*_LP / CodigoCF / CBS/IBS/IS
+    // - Real: CST_PIS / CST_COFINS / AliquotaICMS
+    // - Reforma/CBS/IBS/IS: sistema via cbs/ibs/is_parametrizacao; Mix via API
+    $isSimples = !empty($regime['is_simples']);
+    $isPresumido = !empty($regime['is_presumido']);
+    if ($isSimples) {
+        $pisCstSys = "IFNULL(p.Cst_Pis_Simples, '')";
+        $pisAlqSys = 'ROUND(COALESCE(p.Aliq_Pis_Simples, 0), 3)';
+        $cofCstSys = "IFNULL(p.Cst_Cofins_Simples, '')";
+        $cofAlqSys = 'ROUND(COALESCE(p.Aliq_Cofins_Simples, 0), 3)';
+        $camposSistema = 'CST_Simples, Cst_Pis_Simples, Aliq_Pis_Simples, Cst_Cofins_Simples, Aliq_Cofins_Simples, Cst_IPI_Simples, IPI, AliquotaICMS, BaseCalculoICMS';
+    } elseif ($isPresumido) {
+        $pisCstSys = "IFNULL(p.Cst_Pis_LP, '')";
+        $pisAlqSys = 'ROUND(COALESCE(p.Aliq_Pis_LP, 0), 3)';
+        $cofCstSys = "IFNULL(p.Cst_Cofins_LP, '')";
+        $cofAlqSys = 'ROUND(COALESCE(p.Aliq_Cofins_LP, 0), 3)';
+        $camposSistema = 'Cst_Pis_LP, Aliq_Pis_LP, Cst_Cofins_LP, Aliq_Cofins_LP, AliquotaICMS, BaseCalculoICMS, CodigoCF, p_CodigoCBS, p_CodigoIBS, p_CodigoIS';
+    } else {
+        $pisCstSys = "IFNULL(p.CST_PIS, '')";
+        $pisAlqSys = 'ROUND(COALESCE(p.Aliq_PIS, 0), 3)';
+        $cofCstSys = "IFNULL(p.CST_COFINS, '')";
+        $cofAlqSys = 'ROUND(COALESCE(p.Aliq_COFINS, 0), 3)';
+        $camposSistema = 'CST_PIS, Aliq_PIS, CST_COFINS, Aliq_COFINS, AliquotaICMS, BaseCalculoICMS, CodigoCF, p_CodigoCBS, p_CodigoIBS, p_CodigoIS';
+    }
+
     $sql = <<<SQL
 SELECT
     p.Codigo AS codigo_produto,
@@ -400,29 +455,38 @@ SELECT
     IFNULL(v.ncm, '') AS ncm_mix,
     REPLACE(IFNULL(p.Cest, ''), '.', '') AS cest_sistema,
     REPLACE(IFNULL(i.cest, ''), '.', '') AS cest_mix,
-    IFNULL(p.CST_PIS, '') AS pis_cst_sistema,
+    {$pisCstSys} AS pis_cst_sistema,
     IFNULL(v.pis_cst_s, '') AS pis_cst_mix,
-    ROUND(COALESCE(p.Aliq_PIS, 0), 3) AS pis_alq_sistema,
+    {$pisAlqSys} AS pis_alq_sistema,
     ROUND(COALESCE(v.pis_alq_s, 0), 3) AS pis_alq_mix,
-    IFNULL(p.CST_COFINS, '') AS cofins_cst_sistema,
+    {$cofCstSys} AS cofins_cst_sistema,
     IFNULL(v.cofins_cst_s, '') AS cofins_cst_mix,
-    ROUND(COALESCE(p.Aliq_COFINS, 0), 3) AS cofins_alq_sistema,
+    {$cofAlqSys} AS cofins_alq_sistema,
     ROUND(COALESCE(v.cofins_alq_s, 0), 3) AS cofins_alq_mix,
     IFNULL(v.cod_natureza_receita, '') AS natureza_mix,
     IFNULL(p.CodNaturezaPis, '') AS natureza_sistema,
     TRIM(LEADING '0' FROM IFNULL(p.CST_Simples, '')) AS csosn_sistema,
     TRIM(LEADING '0' FROM IFNULL(i.sss_csosn, '')) AS csosn_mix,
+    IFNULL(p.CST_Simples, '') AS csosn_sistema_raw,
+    IFNULL(i.sss_csosn, '') AS csosn_mix_raw,
     IFNULL(i.sac_cst, '') AS icms_cst_mix,
     ROUND(COALESCE(p.AliquotaICMS, 0), 3) AS icms_alq_sistema,
     ROUND(COALESCE(i.sac_alq, 0), 3) AS icms_alq_mix,
     ROUND(COALESCE(p.BaseCalculoICMS, 0), 3) AS icms_base_sistema,
     ROUND(100 - COALESCE(i.sac_rbc, 0), 3) AS icms_base_mix,
     ROUND(COALESCE(i.sac_rbc, 0), 3) AS icms_rbc_mix,
+    TRIM(LEADING '0' FROM IFNULL(p.Cst_IPI_Simples, IFNULL(p.CSt_IPI, ''))) AS ipi_cst_sistema,
+    '' AS ipi_cst_mix,
+    ROUND(COALESCE(p.IPI, 0), 3) AS ipi_alq_sistema,
+    NULL AS ipi_alq_mix,
+    IFNULL(p.CodigoCF, '') AS cf_sistema,
+    '' AS cf_mix,
     CAST(IFNULL(p.SituacaoTributaria, '') AS CHAR) AS origem_sistema,
     IFNULL(i.sas_cst, '') AS icms_st_cst_mix,
     ROUND(COALESCE(i.sac_alqst, 0), 3) AS icms_alqst_mix,
     IFNULL(p.p_CodigoCBS, 0) AS cbs_codigo_sistema,
     IFNULL(p.p_CodigoIBS, 0) AS ibs_codigo_sistema,
+    IFNULL(p.p_CodigoIS, 0) AS is_codigo_sistema,
     IFNULL(cst_cbs.cst_cbs_ibs_Codigo, IFNULL(cst_ibs.cst_cbs_ibs_Codigo, '')) AS reforma_cst_sistema,
     '' AS reforma_cst_mix,
     IFNULL(cbs.cbs_cClassTrib, '') AS cbs_cclass_sistema,
@@ -440,12 +504,23 @@ SELECT
     ROUND(COALESCE(ibs.ibs_pAliqEfetRegIBSUF, 0), 4) AS ibs_alq_uf_sistema,
     NULL AS ibs_alq_uf_mix,
     ROUND(COALESCE(ibs.ibs_pAliqEfetRegIBSMun, 0), 4) AS ibs_alq_mun_sistema,
-    NULL AS ibs_alq_mun_mix
+    NULL AS ibs_alq_mun_mix,
+    IFNULL(cst_is.cst_is_Codigo, '') AS is_cst_sistema,
+    '' AS is_cst_mix,
+    IFNULL(CAST(isp.is_cClassTrib AS CHAR), IFNULL(cclass_is.cclasstrib_is_Codigo, '')) AS is_cclass_sistema,
+    '' AS is_cclass_mix,
+    ROUND(COALESCE(isp.is_pIS, 0), 4) AS is_alq_sistema,
+    NULL AS is_alq_mix,
+    ROUND(COALESCE(isp.is_pISEspec, 0), 4) AS is_alq_espec_sistema,
+    NULL AS is_alq_espec_mix
 FROM produtos p
 INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto = p.Codigo
 LEFT JOIN mxf_vw_icms i ON i.codigo_produto = p.Codigo
 LEFT JOIN cbs ON cbs.cbs_Sequencia = p.p_CodigoCBS AND IFNULL(cbs.cbs_Excluido, 0) = 0
 LEFT JOIN ibs ON ibs.ibs_Sequencia = p.p_CodigoIBS AND IFNULL(ibs.ibs_Excluido, 0) = 0
+LEFT JOIN is_parametrizacao isp ON isp.is_Sequencia = p.p_CodigoIS AND IFNULL(isp.is_Excluido, 0) = 0
+LEFT JOIN cst_is ON cst_is.cst_is_Sequencia = isp.is_ID_CST
+LEFT JOIN cclasstrib_is cclass_is ON cclass_is.cclasstrib_is_Sequencia = isp.is_cClassTrib
 LEFT JOIN cst_cbs_ibs_reformatributaria cst_cbs ON cst_cbs.cst_cbs_ibs_Id = cbs.cbs_ID_CST
 LEFT JOIN cst_cbs_ibs_reformatributaria cst_ibs ON cst_ibs.cst_cbs_ibs_Id = ibs.ibs_ID_CST
 SQL;
@@ -453,13 +528,13 @@ SQL;
     $whereCommon = <<<SQL
     REPLACE(IFNULL(p.NCM, ''), '.', '') <> IFNULL(v.ncm, '')
     OR REPLACE(IFNULL(p.Cest, ''), '.', '') <> REPLACE(IFNULL(i.cest, ''), '.', '')
-    OR IFNULL(p.CST_PIS, '') <> IFNULL(v.pis_cst_s, '')
-    OR ROUND(COALESCE(p.Aliq_PIS, 0), 3) <> ROUND(COALESCE(v.pis_alq_s, 0), 3)
-    OR IFNULL(p.CST_COFINS, '') <> IFNULL(v.cofins_cst_s, '')
-    OR ROUND(COALESCE(p.Aliq_COFINS, 0), 3) <> ROUND(COALESCE(v.cofins_alq_s, 0), 3)
+    OR {$pisCstSys} <> IFNULL(v.pis_cst_s, '')
+    OR {$pisAlqSys} <> ROUND(COALESCE(v.pis_alq_s, 0), 3)
+    OR {$cofCstSys} <> IFNULL(v.cofins_cst_s, '')
+    OR {$cofAlqSys} <> ROUND(COALESCE(v.cofins_alq_s, 0), 3)
 SQL;
-    // Regime define o eixo ICMS do confronto (Simples=CSOSN; Normal=alíquota/base)
-    $whereRegime = $regime['is_simples']
+    // Regime: Simples → CSOSN (+ campos *_Simples já no whereCommon); Normal → ICMS alíquota/base
+    $whereRegime = $isSimples
         ? "TRIM(LEADING '0' FROM IFNULL(p.CST_Simples, '')) <> TRIM(LEADING '0' FROM IFNULL(i.sss_csosn, ''))"
         : "(ROUND(COALESCE(p.AliquotaICMS, 0), 3) <> ROUND(COALESCE(i.sac_alq, 0), 3)
            OR (
@@ -487,10 +562,11 @@ SQL;
 
         $resumo = [
             'ncm' => 0, 'cest' => 0, 'pis' => 0, 'cofins' => 0, 'csosn' => 0, 'icms' => 0,
-            'cbs' => 0, 'ibs' => 0, 'reforma' => 0, 'ok' => 0,
+            'ipi' => 0, 'is' => 0, 'cbs' => 0, 'ibs' => 0, 'reforma' => 0, 'ok' => 0,
         ];
         $rows = [];
         foreach ($rawRows as $r) {
+            $r['regime'] = (string) ($regime['regime'] ?? 'presumido');
             $cod = (string) $r['codigo_produto'];
             if ($apiIbsCbsUsed && isset($mixIbsCbs['map'][$cod])) {
                 $m = $mixIbsCbs['map'][$cod];
@@ -503,6 +579,10 @@ SQL;
                 $r['ibs_rbc_mix'] = $m['ibs_rbc'] ?? null;
                 $r['ibs_alq_uf_mix'] = $m['ibs_alq_uf'] ?? null;
                 $r['ibs_alq_mun_mix'] = $m['ibs_alq_mun'] ?? null;
+                $r['is_cclass_mix'] = (string) ($m['is_cclass'] ?? '');
+                $r['is_cst_mix'] = (string) ($m['is_cst'] ?? '');
+                $r['is_alq_mix'] = $m['is_alq'] ?? null;
+                $r['is_alq_espec_mix'] = $m['is_alq_espec'] ?? null;
             }
 
             $flags = [];
@@ -524,11 +604,19 @@ SQL;
                 $flags[] = 'COFINS';
                 $resumo['cofins']++;
             }
-            if ($regime['is_simples'] && (string) $r['csosn_sistema'] !== (string) $r['csosn_mix']) {
+            if ($isSimples && (string) $r['csosn_sistema'] !== (string) $r['csosn_mix']) {
                 $flags[] = 'CSOSN';
                 $resumo['csosn']++;
             }
-            if (!$regime['is_simples']) {
+            if ($isSimples) {
+                // IPI só no sistema (Mix views não expõem); marca divergência se Mix tiver CST e diferir
+                $ipiMix = (string) ($r['ipi_cst_mix'] ?? '');
+                if ($ipiMix !== '' && (string) $r['ipi_cst_sistema'] !== $ipiMix) {
+                    $flags[] = 'IPI';
+                    $resumo['ipi']++;
+                }
+            }
+            if (!$isSimples) {
                 $alqDiff = (float) $r['icms_alq_sistema'] !== (float) $r['icms_alq_mix'];
                 $baseDiff = (float) $r['icms_alq_sistema'] !== 0.0
                     && (float) $r['icms_alq_mix'] !== 0.0
@@ -566,6 +654,15 @@ SQL;
                     $resumo['ibs']++;
                 }
             }
+            $mixHasIs = ($r['is_cclass_mix'] ?? '') !== '' || ($r['is_cst_mix'] ?? '') !== '' || $r['is_alq_mix'] !== null;
+            if ($mixHasIs || (string) ($r['is_cclass_sistema'] ?? '') !== '' || (float) ($r['is_alq_sistema'] ?? 0) !== 0.0) {
+                $isDiff = (string) ($r['is_cclass_sistema'] ?? '') !== (string) ($r['is_cclass_mix'] ?? '')
+                    || ($r['is_alq_mix'] !== null && (float) $r['is_alq_sistema'] !== (float) $r['is_alq_mix']);
+                if ($isDiff) {
+                    $flags[] = 'IS';
+                    $resumo['is']++;
+                }
+            }
 
             if (!$flags) {
                 $resumo['ok']++;
@@ -575,18 +672,23 @@ SQL;
             $rows[] = $r;
         }
 
-        // Totais reais de divergência (não só da página)
+        // Totais reais de divergência (não só da página) — PIS/COFINS conforme regime
+        $pisWhere = "{$pisCstSys} <> IFNULL(v.pis_cst_s,'') OR {$pisAlqSys} <> ROUND(COALESCE(v.pis_alq_s,0),3)";
+        $cofWhere = "{$cofCstSys} <> IFNULL(v.cofins_cst_s,'') OR {$cofAlqSys} <> ROUND(COALESCE(v.cofins_alq_s,0),3)";
         $resumoTotais = [
             'ncm' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo LEFT JOIN mxf_vw_icms i ON i.codigo_produto=p.Codigo WHERE REPLACE(IFNULL(p.NCM,''),'.','') <> IFNULL(v.ncm,'')")->fetchColumn(),
             'cest' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo LEFT JOIN mxf_vw_icms i ON i.codigo_produto=p.Codigo WHERE REPLACE(IFNULL(p.Cest,''),'.','') <> REPLACE(IFNULL(i.cest,''),'.','')")->fetchColumn(),
-            'pis' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo WHERE IFNULL(p.CST_PIS,'') <> IFNULL(v.pis_cst_s,'') OR ROUND(COALESCE(p.Aliq_PIS,0),3) <> ROUND(COALESCE(v.pis_alq_s,0),3)")->fetchColumn(),
-            'cofins' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo WHERE IFNULL(p.CST_COFINS,'') <> IFNULL(v.cofins_cst_s,'') OR ROUND(COALESCE(p.Aliq_COFINS,0),3) <> ROUND(COALESCE(v.cofins_alq_s,0),3)")->fetchColumn(),
+            'pis' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo WHERE {$pisWhere}")->fetchColumn(),
+            'cofins' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo WHERE {$cofWhere}")->fetchColumn(),
             'csosn' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p LEFT JOIN mxf_vw_icms i ON i.codigo_produto=p.Codigo INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo WHERE TRIM(LEADING '0' FROM IFNULL(p.CST_Simples,'')) <> TRIM(LEADING '0' FROM IFNULL(i.sss_csosn,''))")->fetchColumn(),
             'icms' => (int) $pdo->query("SELECT COUNT(*) FROM produtos p LEFT JOIN mxf_vw_icms i ON i.codigo_produto=p.Codigo INNER JOIN mxf_vw_pis_cofins v ON v.codigo_produto=p.Codigo WHERE ROUND(COALESCE(p.AliquotaICMS,0),3) <> ROUND(COALESCE(i.sac_alq,0),3) OR (ROUND(COALESCE(p.AliquotaICMS,0),3) <> 0 AND ROUND(COALESCE(i.sac_alq,0),3) <> 0 AND ROUND(COALESCE(p.BaseCalculoICMS,0),3) <> ROUND(100-COALESCE(i.sac_rbc,0),3))")->fetchColumn(),
+            'ipi' => (int) ($resumo['ipi'] ?? 0),
+            'is' => (int) ($resumo['is'] ?? 0),
             'cbs' => (int) ($resumo['cbs'] ?? 0),
             'ibs' => (int) ($resumo['ibs'] ?? 0),
             'reforma' => (int) ($resumo['reforma'] ?? 0),
             'total_divergentes' => $total,
+            'campos_sistema' => $camposSistema,
             'ibs_cbs_fonte' => $apiIbsCbsUsed ? 'api' : 'pendente',
         ];
 
@@ -673,6 +775,10 @@ function mix_fiscal_api_ibs_cbs_map(array $config, int $limit = 100): array
                 'ibs_rbc' => isset($item['mxf_ibs_uf_alq_rbc']) ? (float) $item['mxf_ibs_uf_alq_rbc'] : (isset($item['rbc_ibs']) ? (float) $item['rbc_ibs'] : null),
                 'ibs_alq_uf' => isset($item['mxf_ibs_uf_alq']) ? (float) $item['mxf_ibs_uf_alq'] : (isset($item['alq_ibs']) ? (float) $item['alq_ibs'] : null),
                 'ibs_alq_mun' => isset($item['mxf_ibs_mun_alq']) ? (float) $item['mxf_ibs_mun_alq'] : (isset($item['alq_ibs_mun']) ? (float) $item['alq_ibs_mun'] : null),
+                'is_cclass' => (string) ($item['mxf_is_cclass_trib'] ?? $item['cclasstrib_is'] ?? ''),
+                'is_cst' => (string) ($item['mxf_cst_is'] ?? $item['cst_is'] ?? ''),
+                'is_alq' => isset($item['mxf_is_alq']) ? (float) $item['mxf_is_alq'] : (isset($item['alq_is']) ? (float) $item['alq_is'] : null),
+                'is_alq_espec' => isset($item['mxf_is_alq_espec']) ? (float) $item['mxf_is_alq_espec'] : (isset($item['alq_is_espec']) ? (float) $item['alq_is_espec'] : null),
             ];
         }
         return [

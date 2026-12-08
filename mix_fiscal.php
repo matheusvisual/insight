@@ -87,19 +87,19 @@ require __DIR__ . '/app/partials/header.php';
 </section>
 
 <section class="mix-steps">
-    <div class="mix-step is-active">
+    <a class="mix-step" href="ajustes_fiscais.php">
         <span class="mix-step-num">1</span>
         <div>
             <strong>Confrontar</strong>
-            <span class="muted">Sistema × Mix Fiscal</span>
+            <span class="muted">Visão geral · Sistema × Mix</span>
         </div>
-    </div>
+    </a>
     <div class="mix-step-sep"></div>
-    <div class="mix-step">
+    <div class="mix-step is-active">
         <span class="mix-step-num">2</span>
         <div>
-            <strong>Ajustar sistema</strong>
-            <span class="muted">Aplicar Mix → produtos (em breve)</span>
+            <strong>Configurar</strong>
+            <span class="muted">API, conexão e empresa</span>
         </div>
     </div>
 </section>
@@ -253,52 +253,17 @@ require __DIR__ . '/app/partials/header.php';
 
 <section class="card">
     <div class="card-header">
-        <h3><i class="bi bi-subtract"></i> Passo 1 — Confronto sistema × Mix</h3>
-        <div class="mix-actions">
-            <label class="field-inline">
-                <input type="checkbox" data-mix-only-div checked>
-                <span>Só divergentes</span>
-            </label>
-            <button type="button" class="btn btn-primary btn-sm" data-mix-load-confronto>
-                <i class="bi bi-arrow-repeat"></i> Confrontar
-            </button>
-        </div>
-    </div>
-    <p class="muted mix-hint">
-        Visão geral com colunas <strong>Sistema</strong> e <strong>Mix</strong> para
-        NCM, CEST, PIS, COFINS, alíquotas,
-        <?php if (!empty($empresaAtual['is_simples'])): ?>
-            CSOSN,
-        <?php else: ?>
-            ICMS,
-        <?php endif; ?>
-        reforma tributária, <strong>CBS</strong> e <strong>IBS</strong>.
-        Passo 2 aplicará os valores do Mix no cadastro conforme o regime.
-    </p>
-    <div class="mix-resumo-chips" data-mix-resumo hidden></div>
-    <div data-mix-confronto-wrap>
-        <div class="empty-inline">
-            <i class="bi bi-ui-checks"></i>
-            <p>Clique em <strong>Confrontar</strong> para comparar a tributação do sistema com o Mix Fiscal.</p>
-        </div>
-    </div>
-</section>
-
-<section class="card">
-    <div class="card-header">
-        <h3><i class="bi bi-magic"></i> Passo 2 — Ajustar sistema com Mix Fiscal</h3>
-        <span class="badge badge-soft">Em breve</span>
+        <h3><i class="bi bi-subtract"></i> Confronto</h3>
+        <a href="ajustes_fiscais.php" class="btn btn-primary btn-sm">
+            <i class="bi bi-arrow-right-circle"></i> Abrir visão geral
+        </a>
     </div>
     <div class="empty-inline">
-        <i class="bi bi-shield-lock"></i>
+        <i class="bi bi-ui-checks"></i>
         <p>
-            Após o confronto, será possível aplicar os dados do Mix (<code>mxf_tmp_*</code> / API)
-            em <code>produtos</code>, <strong>obedecendo o regime da empresa</strong>
-            (Simples → CSOSN; Normal → CST/alíquotas ICMS).
+            O confronto sistema × Mix (incluindo <strong>CBS</strong> e <strong>IBS</strong>)
+            fica na <a href="ajustes_fiscais.php"><strong>Visão geral</strong></a> dos Ajustes Fiscais.
         </p>
-        <button type="button" class="btn btn-ghost btn-sm" disabled>
-            <i class="bi bi-check2-all"></i> Aplicar ajustes (aguardando passo 1)
-        </button>
     </div>
 </section>
 
@@ -391,9 +356,6 @@ require __DIR__ . '/app/partials/header.php';
         });
         return res.json();
     };
-    const fmt = (n, d = 2) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
     document.querySelector('[data-mix-test-api]')?.addEventListener('click', async (ev) => {
         const btn = ev.currentTarget;
         const out = document.querySelector('[data-mix-test-result]');
@@ -427,150 +389,6 @@ require __DIR__ . '/app/partials/header.php';
             pre.hidden = false;
             pre.textContent = JSON.stringify(data.data ?? data, null, 2);
         }
-    });
-
-    const cellSysMix = (a, b, { money = false, emptyBothOk = false } = {}) => {
-        const blank = (v) => v === null || v === undefined || v === '';
-        const sa = money
-            ? (blank(a) ? '—' : fmt(a))
-            : esc(blank(a) ? '—' : a);
-        const sb = money
-            ? (blank(b) ? '—' : fmt(b))
-            : esc(blank(b) ? '—' : b);
-        const bothEmpty = blank(a) && blank(b);
-        const same = bothEmpty
-            ? !!emptyBothOk
-            : (money ? Number(a || 0) === Number(b || 0) : String(a ?? '') === String(b ?? ''));
-        const cls = bothEmpty ? 'is-empty' : (same ? 'is-ok' : 'is-diff');
-        return `<td class="mix-sys ${cls}">${sa}</td><td class="mix-mix ${cls}">${sb}</td>`;
-    };
-    const taxLabel = (cst, alq) => {
-        const c = (cst || '').toString().trim();
-        const hasAlq = alq !== null && alq !== undefined && alq !== '';
-        if (!c && !hasAlq) return '';
-        return `${c || '—'}/${hasAlq ? fmt(alq) : '—'}`;
-    };
-    const reformaLabel = (cclass, alq) => {
-        const c = (cclass || '').toString().trim();
-        const hasAlq = alq !== null && alq !== undefined && alq !== '' && Number(alq) !== 0;
-        if (!c && !hasAlq) return '';
-        return `${c || '—'}${hasAlq ? ' · ' + fmt(alq, 4) + '%' : ''}`;
-    };
-
-    document.querySelector('[data-mix-load-confronto]')?.addEventListener('click', async (ev) => {
-        const btn = ev.currentTarget;
-        const wrap = document.querySelector('[data-mix-confronto-wrap]');
-        const chips = document.querySelector('[data-mix-resumo]');
-        const cid = document.querySelector('#mix-connection')?.value
-            || document.querySelector('[name="connection_id"]')?.value;
-        const emp = document.querySelector('#mix-empresa')?.value
-            || document.querySelector('[name="empresa_codigo"]')?.value;
-        const only = document.querySelector('[data-mix-only-div]')?.checked ? '1' : '0';
-        btn.disabled = true;
-        wrap.innerHTML = '<div class="empty-inline"><p>Confrontando…</p></div>';
-        const data = await api('mix_fiscal_confronto', {
-            connection_id: Number(cid || 0),
-            empresa_codigo: Number(emp || 0),
-            limit: 100,
-            somente_divergentes: only,
-        });
-        btn.disabled = false;
-        if (!data.ok) {
-            wrap.innerHTML = `<div class="empty-inline"><p>${esc(data.error || 'Erro')}</p></div>`;
-            chips.hidden = true;
-            return;
-        }
-        const r = data.resumo || {};
-        const regime = data.regime || {};
-        chips.hidden = false;
-        chips.innerHTML = `
-            <span class="mix-chip"><strong>${(r.total_divergentes || 0).toLocaleString('pt-BR')}</strong> divergentes</span>
-            <span class="mix-chip">NCM ${r.ncm || 0}</span>
-            <span class="mix-chip">CEST ${r.cest || 0}</span>
-            <span class="mix-chip">PIS ${r.pis || 0}</span>
-            <span class="mix-chip">COFINS ${r.cofins || 0}</span>
-            ${regime.is_simples ? `<span class="mix-chip">CSOSN ${r.csosn || 0}</span>` : `<span class="mix-chip">ICMS ${r.icms || 0}</span>`}
-            <span class="mix-chip">Reforma ${r.reforma || 0}</span>
-            <span class="mix-chip">CBS ${r.cbs || 0}</span>
-            <span class="mix-chip">IBS ${r.ibs || 0}</span>
-            <span class="mix-chip mix-chip-regime">${esc(regime.regime_label || '')}</span>
-        `;
-        if (!data.rows?.length) {
-            wrap.innerHTML = `<div class="empty-inline"><i class="bi bi-check-circle"></i><p>Nenhuma divergência (total filtrado: ${data.total}).</p></div>`;
-            return;
-        }
-        const isSimples = !!regime.is_simples;
-        const groupIcms = isSimples
-            ? `<th colspan="2">CSOSN</th>`
-            : `<th colspan="2">ICMS alíq.</th><th colspan="2">ICMS base %</th>`;
-        const subIcms = isSimples
-            ? `<th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>`
-            : `<th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-               <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>`;
-        const rows = data.rows.map((row) => {
-            const badges = (row.divergencias || []).map((d) => `<span class="mix-flag">${esc(d)}</span>`).join('');
-            const icmsCols = isSimples
-                ? cellSysMix(row.csosn_sistema, row.csosn_mix)
-                : cellSysMix(row.icms_alq_sistema, row.icms_alq_mix, { money: true })
-                    + cellSysMix(row.icms_base_sistema, row.icms_base_mix, { money: true });
-            return `<tr class="${row.tem_divergencia ? 'is-div' : ''}">
-                <td class="mix-prod">
-                    <strong>${esc(row.codigo_produto)}</strong>
-                    <div class="muted">${esc((row.descricao || '').slice(0, 42))}</div>
-                    <div>${badges}</div>
-                </td>
-                ${cellSysMix(row.ncm_sistema, row.ncm_mix)}
-                ${cellSysMix(row.cest_sistema, row.cest_mix)}
-                ${cellSysMix(taxLabel(row.pis_cst_sistema, row.pis_alq_sistema), taxLabel(row.pis_cst_mix, row.pis_alq_mix))}
-                ${cellSysMix(taxLabel(row.cofins_cst_sistema, row.cofins_alq_sistema), taxLabel(row.cofins_cst_mix, row.cofins_alq_mix))}
-                ${icmsCols}
-                ${cellSysMix(row.reforma_cst_sistema, row.reforma_cst_mix, { emptyBothOk: true })}
-                ${cellSysMix(
-                    reformaLabel(row.cbs_cclass_sistema, row.cbs_alq_sistema),
-                    reformaLabel(row.cbs_cclass_mix, row.cbs_alq_mix),
-                    { emptyBothOk: true }
-                )}
-                ${cellSysMix(
-                    reformaLabel(row.ibs_cclass_sistema, row.ibs_alq_sistema || row.ibs_alq_uf_sistema),
-                    reformaLabel(row.ibs_cclass_mix, row.ibs_alq_mix || row.ibs_alq_uf_mix),
-                    { emptyBothOk: true }
-                )}
-            </tr>`;
-        }).join('');
-        const note = data.ibs_cbs_note
-            ? `<p class="muted mix-ibs-note">${esc(data.ibs_cbs_note)}</p>`
-            : '';
-        wrap.innerHTML = `
-            <p class="muted">Exibindo ${data.rows.length} de ${Number(data.total).toLocaleString('pt-BR')} · empresa ${esc(data.empresa?.NomeFantasia || data.empresa?.RazaoSocial || '')}</p>
-            ${note}
-            <div class="table-wrap mix-confronto-scroll">
-                <table class="mix-table mix-confronto-table mix-confronto-dual">
-                    <thead>
-                        <tr class="mix-head-groups">
-                            <th rowspan="2">Produto</th>
-                            <th colspan="2">NCM</th>
-                            <th colspan="2">CEST</th>
-                            <th colspan="2">PIS</th>
-                            <th colspan="2">COFINS</th>
-                            ${groupIcms}
-                            <th colspan="2">Reforma CST</th>
-                            <th colspan="2">CBS</th>
-                            <th colspan="2">IBS</th>
-                        </tr>
-                        <tr class="mix-head-sysmix">
-                            <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-                            <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-                            <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-                            <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-                            ${subIcms}
-                            <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-                            <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-                            <th class="mix-th-sys">Sistema</th><th class="mix-th-mix">Mix</th>
-                        </tr>
-                    </thead>
-                    <tbody>${rows}</tbody>
-                </table>
-            </div>`;
     });
 })();
 </script>

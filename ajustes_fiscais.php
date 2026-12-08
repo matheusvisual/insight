@@ -1,90 +1,105 @@
 <?php
 require __DIR__ . '/app/bootstrap.php';
+require_once __DIR__ . '/app/mix_fiscal.php';
 require_login();
 
+$config = mix_fiscal_config();
+$mixOn = (int) ($config['enabled'] ?? 0) === 1;
+$connections = db()->query('SELECT id, name, database_name FROM connections ORDER BY name COLLATE NOCASE')->fetchAll(PDO::FETCH_ASSOC);
+$empresasRes = mix_fiscal_empresas((int) ($config['connection_id'] ?? 0) ?: null);
+$empresas = $empresasRes['empresas'] ?? [];
+
+$empresaAtual = null;
+foreach ($empresas as $e) {
+    if ((int) ($config['empresa_codigo'] ?? 0) === (int) $e['Codigo']) {
+        $empresaAtual = $e;
+        break;
+    }
+}
+if (!$empresaAtual && $empresas) {
+    $empresaAtual = $empresas[0];
+}
+
+$dbStatus = mix_fiscal_db_status((int) ($config['connection_id'] ?? 0) ?: null);
+$vwRows = 0;
+foreach ($dbStatus['objects'] ?? [] as $o) {
+    if (($o['tipo'] ?? '') === 'view' && !empty($o['exists'])) {
+        $vwRows = max($vwRows, (int) $o['rows']);
+    }
+}
+
 $pageTitle = 'Ajustes Fiscais';
-$pageSubtitle = 'Integração fiscal e automações com Mix Fiscal';
+$pageSubtitle = 'Visão geral · Mix Fiscal';
 $active = 'ajustes_fiscais';
 require __DIR__ . '/app/partials/header.php';
-
-require_once __DIR__ . '/app/mix_fiscal.php';
-$mixCfg = mix_fiscal_config();
-$mixOn = (int) ($mixCfg['enabled'] ?? 0) === 1;
-
-$modules = [
-    [
-        'key' => 'mix_fiscal',
-        'icon' => 'bi-boxes',
-        'title' => 'Mix Fiscal',
-        'desc' => 'Integração API + banco (MyCommerce): views mxf_vw_*, tabelas mxf_tmp_* e consultas NCM/ICMS/PIS/COFINS.',
-        'status' => $mixOn ? 'Ativa' : 'Configurar',
-        'statusClass' => $mixOn ? 'badge-success-soft' : 'badge-soft',
-        'href' => 'mix_fiscal.php',
-        'enabled' => true,
-    ],
-];
 ?>
 
 <section class="hero card af-hero">
     <div class="hero-text">
-        <span class="hero-date"><i class="bi bi-shield-check"></i> Módulo fiscal</span>
-        <h2>Ajustes Fiscais</h2>
-        <p>Centralize a integração com o Mix Fiscal para revisar e aplicar regras tributárias nas bases conectadas.</p>
+        <span class="hero-date"><i class="bi bi-shield-check"></i> Mix Fiscal</span>
+        <h2>Visão geral</h2>
+        <p>
+            Confronte a tributação do <strong>sistema</strong> com o <strong>Mix Fiscal</strong>
+            (NCM, PIS, COFINS, ICMS/CSOSN, reforma, CBS e IBS).
+            <?php if ($empresaAtual): ?>
+                Regime: <strong><?= e($empresaAtual['regime_label'] ?? '') ?></strong>.
+            <?php endif; ?>
+        </p>
     </div>
     <div class="hero-art" aria-hidden="true">
-        <div class="af-hero-icon"><i class="bi bi-receipt-cutoff"></i></div>
+        <div class="af-hero-icon"><i class="bi bi-subtract"></i></div>
     </div>
 </section>
 
-<section class="grid grid-2 af-modules">
-    <?php foreach ($modules as $m): ?>
-        <article class="card af-module<?= $m['enabled'] ? '' : ' is-disabled' ?>">
-            <div class="af-module-icon"><i class="bi <?= e($m['icon']) ?>"></i></div>
-            <div class="af-module-body">
-                <div class="af-module-head">
-                    <h3><?= e($m['title']) ?></h3>
-                    <span class="badge <?= e($m['statusClass']) ?>"><?= e($m['status']) ?></span>
-                </div>
-                <p class="muted"><?= e($m['desc']) ?></p>
-                <?php if ($m['enabled']): ?>
-                    <a href="<?= e($m['href']) ?>" class="btn btn-primary btn-sm">
-                        <i class="bi bi-arrow-right-circle"></i> Abrir
-                    </a>
-                <?php else: ?>
-                    <span class="btn btn-ghost btn-sm" aria-disabled="true">Em desenvolvimento</span>
-                <?php endif; ?>
-            </div>
-        </article>
-    <?php endforeach; ?>
+<section class="grid grid-stats">
+    <div class="card stat <?= $mixOn ? 'stat-teal' : 'stat-amber' ?>">
+        <div class="stat-icon"><i class="bi bi-power"></i></div>
+        <div>
+            <span class="stat-label">Integração</span>
+            <strong class="stat-value"><?= $mixOn ? 'Ativa' : 'Off' ?></strong>
+            <span class="stat-hint"><a href="mix_fiscal.php">Configurar</a></span>
+        </div>
+    </div>
+    <div class="card stat stat-cyan">
+        <div class="stat-icon"><i class="bi bi-building"></i></div>
+        <div>
+            <span class="stat-label">Empresa / regime</span>
+            <strong class="stat-value" style="font-size:15px"><?= e($empresaAtual['NomeFantasia'] ?? $empresaAtual['RazaoSocial'] ?? '—') ?></strong>
+            <span class="stat-hint"><?= e($empresaAtual['regime_label'] ?? 'Selecione abaixo') ?></span>
+        </div>
+    </div>
+    <div class="card stat stat-indigo">
+        <div class="stat-icon"><i class="bi bi-eye"></i></div>
+        <div>
+            <span class="stat-label">Produtos no Mix</span>
+            <strong class="stat-value"><?= number_format($vwRows, 0, ',', '.') ?></strong>
+            <span class="stat-hint"><?= number_format((int) ($dbStatus['produtos'] ?? 0), 0, ',', '.') ?> no ERP</span>
+        </div>
+    </div>
+    <div class="card stat stat-amber">
+        <div class="stat-icon"><i class="bi bi-sliders"></i></div>
+        <div>
+            <span class="stat-label">Configuração</span>
+            <strong class="stat-value" style="font-size:15px">Mix Fiscal</strong>
+            <span class="stat-hint"><a href="mix_fiscal.php">API, conexão e empresa</a></span>
+        </div>
+    </div>
 </section>
+
+<?php require __DIR__ . '/app/partials/mix_confronto_panel.php'; ?>
 
 <section class="card">
     <div class="card-header">
-        <h3><i class="bi bi-info-circle"></i> Próximos passos</h3>
+        <h3><i class="bi bi-magic"></i> Passo 2 — Ajustar sistema com Mix Fiscal</h3>
+        <span class="badge badge-soft">Em breve</span>
     </div>
-    <ul class="list af-roadmap">
-        <li class="list-item">
-            <div class="list-icon"><i class="bi bi-1-circle"></i></div>
-            <div>
-                <strong>Credenciais Mix Fiscal</strong>
-                <span class="muted">Configurar token/API e ambiente (homologação/produção).</span>
-            </div>
-        </li>
-        <li class="list-item">
-            <div class="list-icon"><i class="bi bi-2-circle"></i></div>
-            <div>
-                <strong>Mapeamento de produtos</strong>
-                <span class="muted">Vincular NCM/CST/CFOP dos cadastros locais às regras do Mix.</span>
-            </div>
-        </li>
-        <li class="list-item">
-            <div class="list-icon"><i class="bi bi-3-circle"></i></div>
-            <div>
-                <strong>Sincronização e auditoria</strong>
-                <span class="muted">Filas de ajuste, log de alterações e conferência antes de gravar.</span>
-            </div>
-        </li>
-    </ul>
+    <div class="empty-inline">
+        <i class="bi bi-shield-lock"></i>
+        <p>
+            Após o confronto, será possível aplicar os dados do Mix em <code>produtos</code>,
+            obedecendo o regime da empresa (Simples → CSOSN; Normal → CST/alíquotas ICMS).
+        </p>
+    </div>
 </section>
 
 <?php require __DIR__ . '/app/partials/footer.php'; ?>

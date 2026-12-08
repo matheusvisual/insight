@@ -1391,10 +1391,19 @@ a.list-item:hover { background: var(--surface-2); }
 }
 .mix-step {
     display: flex; align-items: center; gap: 10px; opacity: .55;
+    color: inherit; text-decoration: none;
 }
+a.mix-step:hover { opacity: 1; }
 .mix-step.is-active { opacity: 1; }
 .mix-step strong { display: block; font-size: 13px; }
 .mix-step .muted { font-size: 12px; }
+.mix-confronto-filters {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px; padding: 0 16px 12px;
+}
+@media (max-width: 720px) {
+    .mix-confronto-filters { grid-template-columns: 1fr; }
+}
 .mix-step-num {
     width: 28px; height: 28px; border-radius: 50%;
     display: grid; place-items: center; font-weight: 800; font-size: 13px;
