@@ -1,0 +1,26 @@
+# Dados locais do cliente (nunca versionar)
+/data/app.sqlite
+/data/app.sqlite-*
+/data/app.key
+/data/update.json
+/data/backups/
+/data/tmp/
+/data/_*.php
+/data/_*.json
+
+# Ambiente / IDE
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+*.swp
+*.swo
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs e cache
+*.log
+/tmp/
+/cache/
