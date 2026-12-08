@@ -1,14 +1,15 @@
 <?php
 /**
- * Atualizador Insight — baixa versão do GitHub sem alterar dados do cliente.
- * Preserva: data/app.sqlite (usuários, conexões, relatórios), data/app.key, data/update.json
+ * Atualizador Insight — baixa versão do GitHub público sem alterar dados do cliente.
+ * Preserva: data/app.sqlite (usuários, conexões, relatórios), data/app.key
+ * Não exige token nem configuração: repositório público matheusvisual/insight.
  */
 
 declare(strict_types=1);
 
-const INSIGHT_UPDATE_DEFAULT_OWNER = 'matheusvisual';
-const INSIGHT_UPDATE_DEFAULT_REPO = 'insight';
-const INSIGHT_UPDATE_DEFAULT_BRANCH = 'main';
+const INSIGHT_UPDATE_OWNER = 'matheusvisual';
+const INSIGHT_UPDATE_REPO = 'insight';
+const INSIGHT_UPDATE_BRANCH = 'main';
 
 /** Caminhos relativos que nunca são sobrescritos na atualização. */
 function insight_update_protected_paths(): array
@@ -33,65 +34,31 @@ function insight_app_version(): string
     return trim((string) file_get_contents($file)) ?: '0.0.0';
 }
 
-/**
- * @return array{owner:string,repo:string,branch:string,token:string}
- */
+/** @return array{owner:string,repo:string,branch:string} */
 function insight_update_config(): array
 {
-    $defaults = [
-        'owner' => INSIGHT_UPDATE_DEFAULT_OWNER,
-        'repo' => INSIGHT_UPDATE_DEFAULT_REPO,
-        'branch' => INSIGHT_UPDATE_DEFAULT_BRANCH,
-        'token' => '',
-    ];
-    $file = DATA_PATH . DIRECTORY_SEPARATOR . 'update.json';
-    if (!is_file($file)) {
-        return $defaults;
-    }
-    $json = json_decode((string) file_get_contents($file), true);
-    if (!is_array($json)) {
-        return $defaults;
-    }
     return [
-        'owner' => trim((string) ($json['owner'] ?? $defaults['owner'])) ?: $defaults['owner'],
-        'repo' => trim((string) ($json['repo'] ?? $defaults['repo'])) ?: $defaults['repo'],
-        'branch' => trim((string) ($json['branch'] ?? $defaults['branch'])) ?: $defaults['branch'],
-        'token' => trim((string) ($json['token'] ?? '')),
+        'owner' => INSIGHT_UPDATE_OWNER,
+        'repo' => INSIGHT_UPDATE_REPO,
+        'branch' => INSIGHT_UPDATE_BRANCH,
     ];
 }
 
-function insight_update_save_config(array $data): array
+function insight_github_headers(): array
 {
-    ensure_data_dir();
-    $cfg = insight_update_config();
-    $cfg['owner'] = trim((string) ($data['owner'] ?? $cfg['owner'])) ?: $cfg['owner'];
-    $cfg['repo'] = trim((string) ($data['repo'] ?? $cfg['repo'])) ?: $cfg['repo'];
-    $cfg['branch'] = trim((string) ($data['branch'] ?? $cfg['branch'])) ?: $cfg['branch'];
-    if (array_key_exists('token', $data)) {
-        $token = trim((string) $data['token']);
-        if ($token !== '') {
-            $cfg['token'] = $token;
-        }
-        if (!empty($data['clear_token'])) {
-            $cfg['token'] = '';
-        }
-    }
-    file_put_contents(
-        DATA_PATH . DIRECTORY_SEPARATOR . 'update.json',
-        json_encode($cfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n"
-    );
-    return $cfg;
+    return [
+        'Accept: application/vnd.github+json',
+        'User-Agent: Insight-Updater/' . insight_app_version(),
+        'X-GitHub-Api-Version: 2022-11-28',
+    ];
 }
 
 /**
  * @return array{ok:bool,status:int,body:mixed,raw:string,error?:string}
  */
-function insight_http_json(string $url, array $headers = [], int $timeout = 60): array
+function insight_http_json(string $url, int $timeout = 45): array
 {
-    $headers = array_merge([
-        'Accept: application/vnd.github+json',
-        'User-Agent: Insight-Updater',
-    ], $headers);
+    $headers = insight_github_headers();
 
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
@@ -139,12 +106,12 @@ function insight_http_json(string $url, array $headers = [], int $timeout = 60):
 /**
  * @return array{ok:bool,path?:string,error?:string,bytes?:int}
  */
-function insight_http_download(string $url, string $dest, array $headers = [], int $timeout = 180): array
+function insight_http_download(string $url, string $dest, int $timeout = 180): array
 {
-    $headers = array_merge([
-        'Accept: application/vnd.github+json',
-        'User-Agent: Insight-Updater',
-    ], $headers);
+    $headers = [
+        'User-Agent: Insight-Updater/' . insight_app_version(),
+        'Accept: application/octet-stream,*/*',
+    ];
 
     $dir = dirname($dest);
     if (!is_dir($dir)) {
@@ -160,6 +127,7 @@ function insight_http_download(string $url, string $dest, array $headers = [], i
         curl_setopt_array($ch, [
             CURLOPT_FILE => $fp,
             CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 5,
             CURLOPT_TIMEOUT => $timeout,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_SSL_VERIFYPEER => true,
@@ -177,7 +145,12 @@ function insight_http_download(string $url, string $dest, array $headers = [], i
             @unlink($dest);
             return ['ok' => false, 'error' => "Download HTTP {$status}"];
         }
-        return ['ok' => true, 'path' => $dest, 'bytes' => (int) filesize($dest)];
+        $bytes = (int) filesize($dest);
+        if ($bytes < 1000) {
+            @unlink($dest);
+            return ['ok' => false, 'error' => 'Pacote de atualização inválido (arquivo muito pequeno).'];
+        }
+        return ['ok' => true, 'path' => $dest, 'bytes' => $bytes];
     }
 
     $ctx = stream_context_create([
@@ -186,72 +159,79 @@ function insight_http_download(string $url, string $dest, array $headers = [], i
             'header' => implode("\r\n", $headers),
             'timeout' => $timeout,
             'ignore_errors' => true,
+            'follow_location' => 1,
         ],
     ]);
     $data = @file_get_contents($url, false, $ctx);
-    if ($data === false) {
+    if ($data === false || strlen($data) < 1000) {
         return ['ok' => false, 'error' => 'Falha no download (stream)'];
     }
     file_put_contents($dest, $data);
     return ['ok' => true, 'path' => $dest, 'bytes' => strlen($data)];
 }
 
-function insight_update_auth_headers(array $cfg): array
+/**
+ * URL pública do ZIP da tag (não exige autenticação).
+ */
+function insight_public_tag_zip_url(string $version): string
 {
-    if (($cfg['token'] ?? '') === '') {
-        return [];
-    }
-    return ['Authorization: Bearer ' . $cfg['token']];
+    $tag = 'v' . ltrim($version, 'vV');
+    $owner = INSIGHT_UPDATE_OWNER;
+    $repo = INSIGHT_UPDATE_REPO;
+    return "https://github.com/{$owner}/{$repo}/archive/refs/tags/{$tag}.zip";
+}
+
+function insight_public_branch_zip_url(string $branch = INSIGHT_UPDATE_BRANCH): string
+{
+    $owner = INSIGHT_UPDATE_OWNER;
+    $repo = INSIGHT_UPDATE_REPO;
+    return "https://github.com/{$owner}/{$repo}/archive/refs/heads/{$branch}.zip";
 }
 
 /**
- * Consulta a versão mais recente no GitHub (release tag ou commit do branch).
+ * Consulta a versão mais recente no GitHub (release pública).
  *
- * @return array{ok:bool,version?:string,source?:string,sha?:string,zip_url?:string,html_url?:string,error?:string}
+ * @return array{ok:bool,version?:string,source?:string,zip_url?:string,html_url?:string,current?:string,update_available?:bool,error?:string}
  */
 function insight_update_check(?array $cfg = null): array
 {
-    $cfg ??= insight_update_config();
-    $headers = insight_update_auth_headers($cfg);
-    $owner = rawurlencode($cfg['owner']);
-    $repo = rawurlencode($cfg['repo']);
+    $owner = INSIGHT_UPDATE_OWNER;
+    $repo = INSIGHT_UPDATE_REPO;
+    $current = insight_app_version();
 
-    $release = insight_http_json("https://api.github.com/repos/{$owner}/{$repo}/releases/latest", $headers);
+    $release = insight_http_json("https://api.github.com/repos/{$owner}/{$repo}/releases/latest");
     if ($release['ok'] && is_array($release['body']) && !empty($release['body']['tag_name'])) {
         $tag = ltrim((string) $release['body']['tag_name'], 'vV');
-        $zip = (string) ($release['body']['zipball_url'] ?? '');
         return [
             'ok' => true,
             'version' => $tag,
             'source' => 'release',
-            'sha' => (string) ($release['body']['target_commitish'] ?? ''),
-            'zip_url' => $zip,
-            'html_url' => (string) ($release['body']['html_url'] ?? ''),
-            'current' => insight_app_version(),
-            'update_available' => version_compare($tag, insight_app_version(), '>'),
+            'zip_url' => insight_public_tag_zip_url($tag),
+            'html_url' => (string) ($release['body']['html_url'] ?? "https://github.com/{$owner}/{$repo}/releases/tag/v{$tag}"),
+            'current' => $current,
+            'update_available' => version_compare($tag, $current, '>'),
         ];
     }
 
-    $branch = rawurlencode($cfg['branch']);
-    $ref = insight_http_json("https://api.github.com/repos/{$owner}/{$repo}/commits/{$branch}", $headers);
-    if (!$ref['ok'] || !is_array($ref['body'])) {
+    // Fallback: último commit do main (pacote do branch)
+    $ref = insight_http_json("https://api.github.com/repos/{$owner}/{$repo}/commits/" . INSIGHT_UPDATE_BRANCH);
+    if ($ref['ok'] && is_array($ref['body']) && !empty($ref['body']['sha'])) {
+        $sha = (string) $ref['body']['sha'];
         return [
-            'ok' => false,
-            'error' => $release['error'] ?? $ref['error'] ?? 'Não foi possível consultar o GitHub.',
-            'current' => insight_app_version(),
+            'ok' => true,
+            'version' => INSIGHT_UPDATE_BRANCH . '@' . substr($sha, 0, 7),
+            'source' => 'branch',
+            'zip_url' => insight_public_branch_zip_url(),
+            'html_url' => (string) ($ref['body']['html_url'] ?? "https://github.com/{$owner}/{$repo}"),
+            'current' => $current,
+            'update_available' => true,
         ];
     }
-    $sha = (string) ($ref['body']['sha'] ?? '');
-    $short = substr($sha, 0, 7);
+
     return [
-        'ok' => true,
-        'version' => $cfg['branch'] . '@' . $short,
-        'source' => 'branch',
-        'sha' => $sha,
-        'zip_url' => "https://api.github.com/repos/{$owner}/{$repo}/zipball/{$cfg['branch']}",
-        'html_url' => (string) ($ref['body']['html_url'] ?? ''),
-        'current' => insight_app_version(),
-        'update_available' => true,
+        'ok' => false,
+        'error' => $release['error'] ?? $ref['error'] ?? 'Não foi possível consultar o GitHub.',
+        'current' => $current,
     ];
 }
 
@@ -264,9 +244,7 @@ function insight_path_is_protected(string $relative): bool
             return true;
         }
     }
-    // Nunca apagar a pasta data inteira
     if ($relative === 'data' || str_starts_with($relative, 'data/')) {
-        // permite sobrescrever só arquivos “de código” em data (ex.: .gitkeep, .htaccess)
         $base = basename($relative);
         if (in_array($base, ['.gitkeep', '.htaccess'], true)) {
             return false;
@@ -297,8 +275,6 @@ function insight_rm_tree(string $dir): void
 }
 
 /**
- * Copia recursiva ignorando caminhos protegidos (relativos à raiz do pacote).
- *
  * @return array{copied:int,skipped:int}
  */
 function insight_copy_tree(string $src, string $dst, string $prefix = ''): array
@@ -350,7 +326,7 @@ function insight_backup_data(): string
     $dir = $backupRoot . DIRECTORY_SEPARATOR . 'pre_update_' . $stamp;
     mkdir($dir, 0775, true);
 
-    foreach (['app.sqlite', 'app.key', 'update.json'] as $name) {
+    foreach (['app.sqlite', 'app.key'] as $name) {
         $src = DATA_PATH . DIRECTORY_SEPARATOR . $name;
         if (is_file($src)) {
             copy($src, $dir . DIRECTORY_SEPARATOR . $name);
@@ -369,15 +345,12 @@ function insight_find_zip_root(string $extractDir): string
 }
 
 /**
- * Aplica atualização a partir do ZIP do GitHub, preservando dados do cliente.
- *
- * @return array{ok:bool,version?:string,copied?:int,skipped?:int,backup?:string,error?:string,log?:string[]}
+ * @return array{ok:bool,version?:string,copied?:int,skipped?:int,backup?:string,error?:string,log?:string[],noop?:bool,remote_version?:string}
  */
 function insight_update_apply(?array $cfg = null, bool $force = false): array
 {
-    $cfg ??= insight_update_config();
     $log = [];
-    $check = insight_update_check($cfg);
+    $check = insight_update_check();
     if (!$check['ok']) {
         return ['ok' => false, 'error' => $check['error'] ?? 'Falha na verificação', 'log' => $log];
     }
@@ -387,7 +360,7 @@ function insight_update_apply(?array $cfg = null, bool $force = false): array
             'version' => insight_app_version(),
             'copied' => 0,
             'skipped' => 0,
-            'log' => ['Já está na versão mais recente (' . insight_app_version() . ').'],
+            'log' => ['Já está na versão mais recente (v' . insight_app_version() . ').'],
             'noop' => true,
         ];
     }
@@ -406,19 +379,20 @@ function insight_update_apply(?array $cfg = null, bool $force = false): array
     insight_rm_tree($extractDir);
     @unlink($zipFile);
 
-    $log[] = 'Baixando pacote do GitHub…';
-    $dl = insight_http_download($zipUrl, $zipFile, insight_update_auth_headers($cfg));
+    $log[] = 'Consultando GitHub público (matheusvisual/insight)…';
+    $log[] = 'Baixando ' . $zipUrl;
+    $dl = insight_http_download($zipUrl, $zipFile);
     if (!$dl['ok']) {
         return ['ok' => false, 'error' => $dl['error'] ?? 'Download falhou', 'log' => $log];
     }
     $log[] = 'Pacote baixado (' . number_format((int) ($dl['bytes'] ?? 0), 0, ',', '.') . ' bytes).';
 
     if (!class_exists('ZipArchive')) {
-        return ['ok' => false, 'error' => 'Extensão PHP ZipArchive não está habilitada.', 'log' => $log];
+        return ['ok' => false, 'error' => 'Extensão PHP ZipArchive não está habilitada no servidor.', 'log' => $log];
     }
     $zip = new ZipArchive();
     if ($zip->open($zipFile) !== true) {
-        return ['ok' => false, 'error' => 'Não foi possível abrir o ZIP.', 'log' => $log];
+        return ['ok' => false, 'error' => 'Não foi possível abrir o ZIP baixado.', 'log' => $log];
     }
     mkdir($extractDir, 0775, true);
     $zip->extractTo($extractDir);
@@ -433,18 +407,17 @@ function insight_update_apply(?array $cfg = null, bool $force = false): array
     $backup = insight_backup_data();
     $log[] = 'Backup em ' . $backup;
 
-    $log[] = 'Aplicando arquivos (protegendo data/app.sqlite, app.key e update.json)…';
+    $log[] = 'Aplicando arquivos (protegendo data/app.sqlite e data/app.key)…';
     try {
         $stats = insight_copy_tree($root, BASE_PATH);
     } catch (Throwable $e) {
         return ['ok' => false, 'error' => $e->getMessage(), 'backup' => $backup, 'log' => $log];
     }
 
-    // Garante .htaccess em data/
     ensure_data_dir();
 
     $newVersion = insight_app_version();
-    $log[] = "Atualização concluída para {$newVersion}. Arquivos: {$stats['copied']} · protegidos: {$stats['skipped']}.";
+    $log[] = "Atualização concluída para v{$newVersion}. Arquivos: {$stats['copied']} · protegidos: {$stats['skipped']}.";
 
     insight_rm_tree($extractDir);
     @unlink($zipFile);

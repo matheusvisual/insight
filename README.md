@@ -39,13 +39,12 @@ Arquivos locais (não versionados):
 
 ## Atualizar sem perder dados
 
-Em **Configurações → Atualizar**:
+Em **Configurações → Atualizar** (GitHub público `matheusvisual/insight`, sem token):
 
-1. Verifica a última release/branch no GitHub
-2. Faz backup de `data/app.sqlite` e `data/app.key` em `data/backups/`
-3. Substitui só o código — **preserva usuários e conexões**
+1. **Checar versão** — compara a instalação com a última release
+2. **Atualizar agora** — backup de `data/app.sqlite` / `data/app.key` e troca só o código
 
-Para repositório privado, salve um Personal Access Token (scope `repo`) na tela de atualização.
+Usuários e conexões dos clientes **não** são alterados.
 
 ## Desenvolvimento
 
