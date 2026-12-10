@@ -53,7 +53,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('connections.php');
     }
 
+    if ($action === 'install_package') {
+        require_once __DIR__ . '/app/report_packages.php';
+        $package = trim((string) ($_POST['package'] ?? 'mycommerce')) ?: 'mycommerce';
+        try {
+            $result = install_report_package($package, $id);
+            if (!empty($result['ok'])) {
+                flash('success', "Pacote {$result['label']}: {$result['installed']}/{$result['total']} relatório(s) instalados/restaurados.");
+            } else {
+                flash('error', $result['error'] ?? 'Falha ao instalar o pacote de relatórios.');
+            }
+        } catch (Throwable $e) {
+            flash('error', $e->getMessage());
+        }
+        redirect('connections.php');
+    }
+
     if ($action === 'save') {
+        require_once __DIR__ . '/app/report_packages.php';
+        report_packages_ensure_schema();
+        $sistema = trim((string) ($_POST['sistema'] ?? ''));
+        if (!in_array($sistema, ['', 'mycommerce'], true)) {
+            $sistema = '';
+        }
+        $installPackage = !empty($_POST['install_package']) && $sistema === 'mycommerce';
         $data = [
             'name' => trim((string) ($_POST['name'] ?? '')),
             'host' => trim((string) ($_POST['host'] ?? '')),
@@ -61,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'database_name' => trim((string) ($_POST['database_name'] ?? '')),
             'username' => trim((string) ($_POST['username'] ?? '')),
             'charset' => preg_replace('/[^a-z0-9_]/i', '', (string) ($_POST['charset'] ?? 'utf8mb4')) ?: 'utf8mb4',
+            'sistema' => $sistema,
         ];
         $password = (string) ($_POST['password'] ?? '');
 
@@ -71,24 +95,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($id > 0) {
             $sql = 'UPDATE connections SET name = :name, host = :host, port = :port, database_name = :database_name,
-                    username = :username, charset = :charset, updated_at = datetime(\'now\',\'localtime\')';
+                    username = :username, charset = :charset, sistema = :sistema, updated_at = datetime(\'now\',\'localtime\')';
             if ($password !== '' || !empty($_POST['clear_password'])) {
                 $sql .= ', password_enc = :password_enc';
                 $data['password_enc'] = encrypt_secret($password);
             }
             $data['id'] = $id;
             db()->prepare($sql . ' WHERE id = :id')->execute($data);
-            flash('success', 'Conexão atualizada. Os relatórios vinculados continuam intactos.');
+            $msg = 'Conexão atualizada. Os relatórios vinculados continuam intactos.';
+            $ok = true;
+            if ($installPackage) {
+                $result = install_report_package('mycommerce', $id);
+                $ok = !empty($result['ok']);
+                $msg .= $ok
+                    ? " Pacote MyCommerce: {$result['installed']}/{$result['total']} relatório(s)."
+                    : (' ' . ($result['error'] ?? 'Falha no pacote de relatórios.'));
+            }
+            flash($ok ? 'success' : 'error', $msg);
         } else {
             $data['password_enc'] = encrypt_secret($password);
-            db()->prepare('INSERT INTO connections (name, host, port, database_name, username, charset, password_enc)
-                           VALUES (:name, :host, :port, :database_name, :username, :charset, :password_enc)')->execute($data);
-            flash('success', 'Conexão criada com sucesso.');
+            db()->prepare('INSERT INTO connections (name, host, port, database_name, username, charset, password_enc, sistema)
+                           VALUES (:name, :host, :port, :database_name, :username, :charset, :password_enc, :sistema)')->execute($data);
+            $newId = (int) db()->lastInsertId();
+            $msg = 'Conexão criada com sucesso.';
+            if ($installPackage && $newId > 0) {
+                $result = install_report_package('mycommerce', $newId);
+                if (!empty($result['ok'])) {
+                    $msg .= " Pacote MyCommerce instalado: {$result['installed']}/{$result['total']} relatório(s).";
+                    flash('success', $msg);
+                } else {
+                    flash('error', $msg . ' ' . ($result['error'] ?? 'Falha ao instalar relatórios padrão.'));
+                }
+            } else {
+                flash('success', $msg);
+            }
         }
         redirect('connections.php');
     }
 }
 
+require_once __DIR__ . '/app/report_packages.php';
+report_packages_ensure_schema();
 $connections = db()->query('SELECT c.*, (SELECT COUNT(*) FROM report_connections rc WHERE rc.connection_id = c.id) AS reports_count
                             FROM connections c ORDER BY c.name COLLATE NOCASE')->fetchAll();
 
@@ -138,8 +185,10 @@ require __DIR__ . '/app/partials/header.php';
             $payload = [
                 'id' => (int) $c['id'], 'name' => $c['name'], 'host' => $c['host'], 'port' => (int) $c['port'],
                 'database_name' => $c['database_name'], 'username' => $c['username'], 'charset' => $c['charset'],
+                'sistema' => $c['sistema'] ?? '',
                 'has_password' => $c['password_enc'] !== '',
             ];
+            $isMycommerce = ($c['sistema'] ?? '') === 'mycommerce';
             ?>
             <article class="card conn-card" data-search="<?= e(mb_strtolower($c['name'] . ' ' . $c['host'] . ' ' . $c['database_name'])) ?>">
                 <div class="conn-head">
@@ -147,6 +196,9 @@ require __DIR__ . '/app/partials/header.php';
                     <div class="conn-title">
                         <h3><?= e($c['name']) ?></h3>
                         <span class="status-pill" data-status-for="<?= (int) $c['id'] ?>"><span class="dot"></span> Não testada</span>
+                        <?php if ($isMycommerce): ?>
+                            <span class="badge badge-soft" title="Sistema ERP">MyCommerce</span>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <dl class="conn-meta">
@@ -158,6 +210,17 @@ require __DIR__ . '/app/partials/header.php';
                 <div class="card-actions">
                     <button class="btn btn-soft btn-sm" type="button" data-test-connection="<?= (int) $c['id'] ?>"><i class="bi bi-plug"></i> Testar</button>
                     <button class="btn btn-ghost btn-sm" type="button" data-open-connection='<?= e(json_encode($payload, JSON_UNESCAPED_UNICODE)) ?>'><i class="bi bi-pencil"></i> Editar</button>
+                    <?php if ($isMycommerce || (int) $c['reports_count'] === 0): ?>
+                        <form method="post" data-confirm="Instalar/restaurar o pacote padrão MyCommerce nesta conexão? Relatórios excluídos serão recriados.">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="install_package">
+                            <input type="hidden" name="package" value="mycommerce">
+                            <input type="hidden" name="id" value="<?= (int) $c['id'] ?>">
+                            <button class="btn btn-ghost btn-sm" type="submit" title="Instalar/restaurar relatórios padrão MyCommerce">
+                                <i class="bi bi-box-seam"></i> Pacote padrão
+                            </button>
+                        </form>
+                    <?php endif; ?>
                     <?php if ((int) $c['reports_count'] > 0 && count($connections) > 1): ?>
                         <button class="btn btn-ghost btn-sm" type="button" data-open-reassign="<?= (int) $c['id'] ?>" title="Trocar esta conexão nos relatórios">
                             <i class="bi bi-arrow-left-right"></i>
@@ -227,6 +290,17 @@ require __DIR__ . '/app/partials/header.php';
                         <option value="utf8">utf8</option>
                         <option value="latin1">latin1</option>
                     </select>
+                </label>
+                <label class="field col-span-2">
+                    <span>Sistema ERP</span>
+                    <select name="sistema" data-conn-sistema>
+                        <option value="">Outro / genérico</option>
+                        <option value="mycommerce">MyCommerce</option>
+                    </select>
+                </label>
+                <label class="field col-span-2 check-field" data-conn-package-wrap>
+                    <input type="checkbox" name="install_package" value="1" checked data-conn-install-package>
+                    <span>Instalar pacote de relatórios padrão MyCommerce (Vendas, Caixa, Financeiro, DRE…)</span>
                 </label>
             </div>
             <div class="test-result" data-test-result hidden></div>

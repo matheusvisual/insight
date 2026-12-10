@@ -3,6 +3,21 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.2.0] — 2026-12-10
+
+### Adicionado
+- Pacote padrão de relatórios **MyCommerce** (instalar/restaurar na conexão)
+- Relatório **Eficiência de Estoque** (mix vendido × estoque) por empresa, vendedor, seção, grupo, subgrupo, marca e detalhe
+- Faixas de eficiência 0–70% ruim / 70–90% excelente / 90–100% péssimo e flag para incluir negativos só no cálculo
+- **Consulta rápida** de produtos e atalho no menu
+- PWA / instalação Windows (manifest, service worker, atalhos `.vbs`/`.bat`)
+- Importação de imagens Mix → `imgprodutos` e endpoint `produto_imagem.php`
+- Busca e imagens no confronto Mix Fiscal (Visão geral / Ajustes)
+
+### Alterado
+- Chips e visão do grid: agrupar por vendedor, seção, grupo, subgrupo, marca e faixa
+- Conexões com campo de sistema e restauração do pacote de relatórios
+
 ## [1.1.2] — 2026-12-08
 
 ### Corrigido
@@ -34,6 +49,7 @@ Versionamento semântico: `MAJOR.MINOR.PATCH`.
 - Atualizador automático via GitHub (preserva usuários, conexões e `data/`)
 - Arquivo `VERSION` e changelog
 
+[1.2.0]: https://github.com/matheusvisual/insight/releases/tag/v1.2.0
 [1.1.2]: https://github.com/matheusvisual/insight/releases/tag/v1.1.2
 [1.1.1]: https://github.com/matheusvisual/insight/releases/tag/v1.1.1
 [1.1.0]: https://github.com/matheusvisual/insight/releases/tag/v1.1.0

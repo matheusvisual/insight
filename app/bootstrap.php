@@ -153,6 +153,8 @@ function migrate(PDO $pdo): void
 
     require_once __DIR__ . '/mix_fiscal.php';
     mix_fiscal_ensure_schema();
+    require_once __DIR__ . '/report_packages.php';
+    report_packages_ensure_schema();
 }
 
 /* ---------------------------------------------------------------------------

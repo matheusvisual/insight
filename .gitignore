@@ -7,6 +7,7 @@
 /data/tmp/
 /data/_*.php
 /data/_*.json
+!/data/_seed_*.php
 
 # Ambiente / IDE
 .env

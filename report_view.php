@@ -427,11 +427,13 @@ require __DIR__ . '/app/partials/header.php';
         <div class="card-header">
             <h3><i class="bi bi-graph-up-arrow"></i> Análise</h3>
             <div class="chart-presets" data-chart-presets>
-                <button type="button" class="chip" data-chart-preset="Empresa unificada">Por empresa</button>
+                <button type="button" class="chip" data-chart-preset="Empresa unificada|NomeEmpresa|Empresa">Por empresa</button>
+                <button type="button" class="chip" data-chart-preset="Vendedor|CodigoVendedor">Por vendedor</button>
                 <button type="button" class="chip" data-chart-preset="Secao">Por seção</button>
-                <button type="button" class="chip" data-chart-preset="GrupoProduto">Por grupo</button>
+                <button type="button" class="chip" data-chart-preset="GrupoProduto|Grupo">Por grupo</button>
                 <button type="button" class="chip" data-chart-preset="SubGrupo">Por subgrupo</button>
-                <button type="button" class="chip" data-chart-preset="MarcaFabricante">Por marca fabricante</button>
+                <button type="button" class="chip" data-chart-preset="MarcaFabricante|Marca">Por marca fabricante</button>
+                <button type="button" class="chip" data-chart-preset="FaixaEficiencia">Por faixa</button>
                 <button type="button" class="chip" data-chart-preset="StatusOS">Por Status OS</button>
                 <button type="button" class="chip" data-chart-preset="Categoria">Por categoria</button>
                 <button type="button" class="chip" data-chart-preset="Servico">Por serviço</button>

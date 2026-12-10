@@ -84,6 +84,44 @@
     $$('[data-sidebar-toggle]').forEach((btn) => btn.addEventListener('click', () => document.body.classList.toggle('sidebar-open')));
     $$('[data-sidebar-close]').forEach((el) => el.addEventListener('click', () => document.body.classList.remove('sidebar-open')));
 
+    /* ---------- PWA / Instalar app ---------- */
+    let deferredInstallPrompt = null;
+    const syncInstallButtons = () => {
+        $$('[data-pwa-install]').forEach((btn) => {
+            // Botão principal da página instalar fica sempre visível
+            if (btn.hasAttribute('data-pwa-main')) return;
+            btn.hidden = !deferredInstallPrompt;
+        });
+    };
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        syncInstallButtons();
+    });
+    window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        syncInstallButtons();
+        toast('Insight instalado neste computador.');
+    });
+    document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-pwa-install]');
+        if (!btn) return;
+        // Página instalar.php tem handler próprio no botão principal
+        if (btn.hasAttribute('data-pwa-main')) return;
+        if (!deferredInstallPrompt) {
+            location.href = 'instalar.php';
+            return;
+        }
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        syncInstallButtons();
+    });
+    if ('serviceWorker' in navigator) {
+        const swUrl = new URL('sw.js', window.location.href);
+        navigator.serviceWorker.register(swUrl.href).catch(() => {});
+    }
+
     document.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-dismiss-alert]');
         if (btn) btn.closest('.alert')?.remove();
@@ -272,8 +310,19 @@
         const result = $('[data-test-result]', form);
         const hint = $('[data-password-hint]', form);
 
+        const syncSistemaUi = () => {
+            const sistema = form.elements.sistema?.value || '';
+            const wrap = $('[data-conn-package-wrap]', form);
+            const chk = form.elements.install_package;
+            if (wrap) wrap.hidden = sistema !== 'mycommerce';
+            if (chk && sistema !== 'mycommerce') chk.checked = false;
+            if (chk && sistema === 'mycommerce' && !dataWasEdit) chk.checked = true;
+        };
+        let dataWasEdit = false;
+
         const fill = (data) => {
             form.reset();
+            dataWasEdit = !!data?.id;
             form.elements.id.value = data?.id || '';
             form.elements.name.value = data?.name || '';
             form.elements.host.value = data?.host || '';
@@ -281,12 +330,24 @@
             form.elements.username.value = data?.username || '';
             form.elements.database_name.value = data?.database_name || '';
             form.elements.charset.value = data?.charset || 'utf8mb4';
+            if (form.elements.sistema) form.elements.sistema.value = data?.sistema || (!data ? 'mycommerce' : '');
             form.elements.password.value = '';
             hint.hidden = !data?.has_password;
             $('[data-modal-title]', modal).textContent = data ? 'Editar conexão' : 'Nova conexão';
             result.hidden = true;
             $('#db-list').innerHTML = '';
+            if (form.elements.install_package) {
+                const isMc = (form.elements.sistema?.value || '') === 'mycommerce';
+                form.elements.install_package.checked = isMc && !data?.id;
+            }
+            syncSistemaUi();
         };
+        form.elements.sistema?.addEventListener('change', () => {
+            if (form.elements.sistema.value === 'mycommerce' && form.elements.install_package) {
+                form.elements.install_package.checked = true;
+            }
+            syncSistemaUi();
+        });
 
         $$('[data-open-connection]').forEach((btn) => btn.addEventListener('click', () => {
             const raw = btn.dataset.openConnection;
@@ -692,10 +753,20 @@
         }
 
         const colIdx = (name) => columns.indexOf(name);
+        const colIdxAny = (...names) => {
+            for (const name of names) {
+                if (!name) continue;
+                const i = columns.indexOf(String(name).trim());
+                if (i >= 0) return i;
+            }
+            return -1;
+        };
+        const resolveColSpec = (spec) => colIdxAny(...String(spec || '').split('|').map((s) => s.trim()).filter(Boolean));
 
         const numericCols = columns.map((_, i) => i).filter((i) => rows.length && rows.some((r) => r[i] !== null) && rows.every((r) => r[i] === null || isNumeric(r[i])));
         const isCodeCol = (name) => /^(codigo|cod|id|os|sequencia|empresa|numero|n\w*serial|cfop)/i.test(name) || /(codigo|sequencia|^cod|cfop)/i.test(name);
         const valueCols = numericCols.filter((i) => !isCodeCol(columns[i]));
+        const isEficienciaEstoque = colIdx('ExibeEficienciaEstoque') >= 0 || colIdx('ExibeEficienciaDetalhe') >= 0;
 
         const labelSel = $('[data-chart-label]');
         const valueSel = $('[data-chart-value]');
@@ -1326,7 +1397,21 @@
 
             pushCard('stat-indigo', 'bi-list-ol', 'Registros', rows.length.toLocaleString('pt-BR'));
 
-            if (isResumoDiario) {
+            if (isEficienciaEstoque) {
+                const sumCol = (name) => {
+                    const i = colIdx(name);
+                    return i >= 0 ? rows.reduce((acc, r) => acc + (Number(r[i]) || 0), 0) : 0;
+                };
+                const avgEff = (() => {
+                    const i = colIdx('EficienciaPct');
+                    if (i < 0 || !rows.length) return null;
+                    return rows.reduce((acc, r) => acc + (Number(r[i]) || 0), 0) / rows.length;
+                })();
+                pushCard('stat-cyan', 'bi-box-seam', 'SKUs estoque', sumCol('EstoqueCadastrado').toLocaleString('pt-BR') || sumCol('SkusEstoqueCalc').toLocaleString('pt-BR'));
+                pushCard('stat-pink', 'bi-cart-check', 'SKUs vendidos', sumCol('SkusVendidosCalc').toLocaleString('pt-BR'));
+                if (avgEff != null) pushCard('stat-amber', 'bi-speedometer2', 'Eficiência média', `${fmtNumber(avgEff, 2)}%`);
+                pushCard('stat-indigo', 'bi-currency-dollar', 'Custo estoque', fmtNumber(sumCol('CustoEstoque')));
+            } else if (isResumoDiario) {
                 const totalFinal = rows.reduce((acc, r) => acc + (Number(r[colIdx('ValorFinalPagamentos')]) || 0), 0);
                 const totalAvista = rows.reduce((acc, r) => acc + (Number(r[colIdx('Avista')]) || 0), 0);
                 const totalPrazo = rows.reduce((acc, r) => acc + (Number(r[colIdx('APrazo')]) || 0), 0);
@@ -3076,6 +3161,27 @@
                 const picked = prefer.map(colIdx).filter((i) => i >= 0);
                 return picked.length ? picked : columns.map((_, i) => i);
             }
+            if (colIdx('ExibeEficienciaEstoque') >= 0) {
+                const prefer = [
+                    'Banco', 'Empresa unificada', 'Empresa', 'NomeEmpresa', 'CodigoVendedor', 'Vendedor',
+                    'Secao', 'GrupoProduto', 'SubGrupo', 'MarcaFabricante',
+                    'EstoqueCadastrado', 'SkusEstoqueCalc', 'SkusVendidosCalc', 'EficienciaPct', 'FaixaEficiencia',
+                    'QtdeEstoque', 'QtdePositiva', 'QtdeNegativa', 'CustoEstoque', 'ValorVendaEstoque',
+                    'QtdeVendidaPeriodo', 'ValorVendidoPeriodo',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeEficienciaDetalhe') >= 0) {
+                const prefer = [
+                    'Banco', 'Empresa unificada', 'Empresa', 'CodigoProduto', 'Produto', 'Referencia',
+                    'Secao', 'GrupoProduto', 'SubGrupo', 'MarcaFabricante',
+                    'QtdeEstoque', 'QtdePositiva', 'QtdeNegativa', 'CustoEstoque', 'ValorVendaEstoque',
+                    'EntraNoCalculo', 'VendidoNoPeriodo', 'SituacaoMix', 'QtdeVendidaPeriodo', 'ValorVendidoPeriodo',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
             return columns.map((_, i) => i);
         };
         let visibleCols = defaultVisibleForTab();
@@ -3179,6 +3285,42 @@
         /* ----- Grades (consolidado / agrupado) ----- */
         let grids = [];
         let mode = 'all';
+        const viewModeEl = $('[data-view-mode]');
+        if (viewModeEl) {
+            const extraModes = [
+                ['Vendedor', 'bi-person-badge', 'Por vendedor'],
+                ['Secao', 'bi-grid', 'Por seção'],
+                ['GrupoProduto', 'bi-collection', 'Por grupo'],
+                ['SubGrupo', 'bi-diagram-3', 'Por subgrupo'],
+                ['MarcaFabricante', 'bi-tag', 'Por marca'],
+                ['FaixaEficiencia', 'bi-speedometer2', 'Por faixa'],
+            ];
+            const existing = new Set($$('button[data-mode]', viewModeEl).map((b) => b.dataset.mode));
+            extraModes.forEach(([col, icon, label]) => {
+                if (existing.has(col) || colIdx(col) < 0) return;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.mode = col;
+                btn.innerHTML = `<i class="bi ${icon}"></i> ${label}`;
+                viewModeEl.appendChild(btn);
+                existing.add(col);
+            });
+            // Alias Grupo/Marca se o nome canônico não veio no SQL
+            if (!existing.has('GrupoProduto') && colIdx('Grupo') >= 0) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.mode = 'Grupo';
+                btn.innerHTML = '<i class="bi bi-collection"></i> Por grupo';
+                viewModeEl.appendChild(btn);
+            }
+            if (!existing.has('MarcaFabricante') && colIdx('Marca') >= 0) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.mode = 'Marca';
+                btn.innerHTML = '<i class="bi bi-tag"></i> Por marca';
+                viewModeEl.appendChild(btn);
+            }
+        }
         if (isCompras && colIdx('Empresa unificada') >= 0) {
             mode = 'Empresa unificada';
             $$('[data-view-mode] button').forEach((btn) => {
@@ -3245,7 +3387,9 @@
         labelSel.innerHTML = columns.map((c, i) => `<option value="${i}">${escapeHtml(c)}</option>`).join('');
         valueSel.innerHTML = valueCols.map((i) => `<option value="${i}">${escapeHtml(columns[i])}</option>`).join('');
         const preferredLabel = (
-            data.tab === 'servicos' || data.tab === 'produtos'
+            isEficienciaEstoque
+                ? ['Vendedor', 'Secao', 'GrupoProduto', 'SubGrupo', 'MarcaFabricante', 'FaixaEficiencia', 'NomeEmpresa', 'Empresa unificada', 'Banco']
+                : data.tab === 'servicos' || data.tab === 'produtos'
                 ? ['Empresa unificada', 'Banco', 'Categoria', 'StatusOS']
                 : isResumoDiario
                     ? ['DataReferencia', 'DataVenda', 'ModalidadeCB', 'FormaParcelamentoDesc', 'Empresa unificada']
@@ -3285,6 +3429,9 @@
         ).map(colIdx).find((i) => i >= 0);
         labelSel.value = String(preferredLabel ?? 0);
         const preferredValue = valueCols.find((i) => /^totalvendas$/i.test(columns[i]))
+            ?? (isEficienciaEstoque ? valueCols.find((i) => /^eficienciapct$/i.test(columns[i])) : null)
+            ?? (isEficienciaEstoque ? valueCols.find((i) => /^custoestoque$/i.test(columns[i])) : null)
+            ?? (isEficienciaEstoque ? valueCols.find((i) => /^estoquecadastrado$/i.test(columns[i])) : null)
             ?? (isDre ? valueCols.find((i) => /^valor$/i.test(columns[i])) : null)
             ?? (isResumoFinanceiro ? valueCols.find((i) => /^vendas$/i.test(columns[i])) : null)
             ?? (isNotasFiscais ? valueCols.find((i) => /^valortotalproduto$/i.test(columns[i])) : null)
@@ -3310,7 +3457,7 @@
             ?? valueCols[0];
         if (preferredValue !== undefined) valueSel.value = String(preferredValue);
         if (isResumoFinanceiro) typeSel.value = 'line';
-        else if (data.tab === 'servicos' || data.tab === 'produtos' || data.category === 'Vendas' || isContasPagar || isContasReceber || isFluxoContas || isDre || isNotasFiscais || isCompras || isDevolucoes || isServicosExecucao || isCaixaFechamento || isCaixaMovimentos || isCaixaFormas || isOrcConversao || isOrcAnalitico) typeSel.value = 'hbar';
+        else if (isEficienciaEstoque || data.tab === 'servicos' || data.tab === 'produtos' || data.category === 'Vendas' || isContasPagar || isContasReceber || isFluxoContas || isDre || isNotasFiscais || isCompras || isDevolucoes || isServicosExecucao || isCaixaFechamento || isCaixaMovimentos || isCaixaFormas || isOrcConversao || isOrcAnalitico) typeSel.value = 'hbar';
         if (!valueCols.length) {
             aggSel.value = 'count';
             valueSel.closest('label').hidden = true;
@@ -3500,14 +3647,15 @@
         document.addEventListener('themechange', draw);
 
         $$('[data-chart-preset]').forEach((btn) => {
-            const idx = colIdx(btn.dataset.chartPreset);
+            const idx = resolveColSpec(btn.dataset.chartPreset);
             btn.hidden = idx < 0;
             if (idx === preferredLabel) btn.classList.add('active');
             btn.addEventListener('click', () => {
                 if (idx < 0) return;
                 labelSel.value = String(idx);
-                if (btn.dataset.chartPreset === 'DataReferencia') grainSel.value = 'month';
-                if (['StatusOS', 'Categoria', 'Funcionario', 'Servico', 'Produto', 'Secao', 'GrupoProduto', 'SubGrupo', 'MarcaFabricante', 'Empresa unificada', 'RazaoFornecedor'].includes(btn.dataset.chartPreset)) {
+                const primary = String(btn.dataset.chartPreset || '').split('|')[0].trim();
+                if (primary === 'DataReferencia') grainSel.value = 'month';
+                if (['StatusOS', 'Categoria', 'Funcionario', 'Servico', 'Produto', 'Secao', 'GrupoProduto', 'Grupo', 'SubGrupo', 'MarcaFabricante', 'Marca', 'Empresa unificada', 'NomeEmpresa', 'RazaoFornecedor', 'Vendedor', 'FaixaEficiencia'].includes(primary)) {
                     typeSel.value = 'hbar';
                 }
                 $$('[data-chart-preset]').forEach((b) => b.classList.toggle('active', b === btn));

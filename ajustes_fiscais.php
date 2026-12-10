@@ -64,7 +64,11 @@ require __DIR__ . '/app/partials/header.php';
         <div class="stat-icon"><i class="bi bi-building"></i></div>
         <div>
             <span class="stat-label">Empresa / regime</span>
-            <strong class="stat-value" style="font-size:15px"><?= e($empresaAtual['NomeFantasia'] ?? $empresaAtual['RazaoSocial'] ?? '—') ?></strong>
+            <strong class="stat-value" style="font-size:15px"><?php
+                $afNome = $empresaAtual['NomeFantasia'] ?? $empresaAtual['RazaoSocial'] ?? '—';
+                $afCnpj = format_cnpj((string) ($empresaAtual['CNPJ'] ?? ''));
+                echo e(($afCnpj !== '' ? $afCnpj . ' · ' : '') . $afNome);
+            ?></strong>
             <span class="stat-hint"><?= e($empresaAtual['regime_label'] ?? 'Selecione abaixo') ?></span>
         </div>
     </div>
@@ -87,19 +91,5 @@ require __DIR__ . '/app/partials/header.php';
 </section>
 
 <?php require __DIR__ . '/app/partials/mix_confronto_panel.php'; ?>
-
-<section class="card">
-    <div class="card-header">
-        <h3><i class="bi bi-magic"></i> Passo 2 — Ajustar sistema com Mix Fiscal</h3>
-        <span class="badge badge-soft">Em breve</span>
-    </div>
-    <div class="empty-inline">
-        <i class="bi bi-shield-lock"></i>
-        <p>
-            Após o confronto, será possível aplicar os dados do Mix em <code>produtos</code>,
-            obedecendo o regime da empresa (Simples → CSOSN; Normal → CST/alíquotas ICMS).
-        </p>
-    </div>
-</section>
 
 <?php require __DIR__ . '/app/partials/footer.php'; ?>

@@ -164,12 +164,37 @@ try {
             $emp = (int) ($input['empresa_codigo'] ?? 0) ?: null;
             $limit = (int) ($input['limit'] ?? 80);
             $only = (string) ($input['somente_divergentes'] ?? '1');
-            json_response(mix_fiscal_confronto($limit, $cid, $emp, $only));
+            $filtro = (string) ($input['filtro'] ?? '');
+            $busca = (string) ($input['busca'] ?? '');
+            json_response(mix_fiscal_confronto($limit, $cid, $emp, $only, $filtro, $busca));
 
         case 'mix_fiscal_empresas':
             require_once __DIR__ . '/app/mix_fiscal.php';
             $cid = (int) ($input['connection_id'] ?? 0) ?: null;
             json_response(mix_fiscal_empresas($cid));
+
+        case 'mix_fiscal_aplicar':
+            require_once __DIR__ . '/app/mix_fiscal.php';
+            $cid = (int) ($input['connection_id'] ?? 0) ?: null;
+            $emp = (int) ($input['empresa_codigo'] ?? 0) ?: null;
+            $codigos = $input['produtos'] ?? $input['codigos'] ?? [];
+            if (!is_array($codigos)) {
+                $codigos = [];
+            }
+            $campos = $input['campos'] ?? [];
+            if (!is_array($campos)) {
+                $campos = [];
+            }
+            $aplicarVazios = !empty($input['aplicar_vazios']);
+            json_response(mix_fiscal_aplicar_correcao($codigos, $campos, $cid, $emp, current_user(), $aplicarVazios));
+
+        case 'mix_fiscal_alteracoes':
+            require_once __DIR__ . '/app/mix_fiscal.php';
+            $cid = (int) ($input['connection_id'] ?? 0) ?: null;
+            $emp = (int) ($input['empresa_codigo'] ?? 0) ?: null;
+            $limit = (int) ($input['limit'] ?? 80);
+            $desde = trim((string) ($input['desde'] ?? '')) ?: null;
+            json_response(mix_fiscal_alteracoes_recentes($cid, $emp, $limit, $desde));
 
         case 'mix_fiscal_consulta':
             require_once __DIR__ . '/app/mix_fiscal.php';
@@ -203,6 +228,41 @@ try {
                 'data' => $res['body'],
                 'error' => $res['error'],
             ], $res['ok'] ? 200 : 200);
+
+        case 'mix_fiscal_consulta_rapida':
+            require_once __DIR__ . '/app/mix_fiscal.php';
+            $cid = (int) ($input['connection_id'] ?? 0) ?: null;
+            $emp = (int) ($input['empresa_codigo'] ?? 0) ?: null;
+            $busca = trim((string) ($input['busca'] ?? $input['q'] ?? ''));
+            json_response(mix_fiscal_consulta_rapida($busca, $cid, $emp));
+
+        case 'mix_fiscal_imagens_buscar':
+            require_once __DIR__ . '/app/mix_fiscal.php';
+            $produtos = $input['produtos'] ?? [];
+            if (!is_array($produtos)) {
+                $produtos = [];
+            }
+            json_response(mix_fiscal_buscar_imagens_api($produtos));
+
+        case 'mix_fiscal_imagens_importar':
+            require_once __DIR__ . '/app/mix_fiscal.php';
+            $cid = (int) ($input['connection_id'] ?? 0) ?: null;
+            $itens = $input['itens'] ?? $input['produtos'] ?? [];
+            if (!is_array($itens)) {
+                $itens = [];
+            }
+            $substituir = !empty($input['substituir']);
+            json_response(mix_fiscal_importar_imagens($itens, $cid, $substituir));
+
+        case 'install_report_package':
+            api_admin();
+            require_once __DIR__ . '/app/report_packages.php';
+            $cid = (int) ($input['connection_id'] ?? 0);
+            $package = trim((string) ($input['package'] ?? 'mycommerce'));
+            if ($cid <= 0) {
+                json_response(['ok' => false, 'error' => 'Informe a conexão.'], 422);
+            }
+            json_response(install_report_package($package, $cid));
 
         default:
             json_response(['ok' => false, 'error' => 'Ação inválida.'], 400);
