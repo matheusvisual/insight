@@ -1,4 +1,12 @@
-<?php
+﻿<?php
+$__insightRoot = is_file(dirname(__DIR__) . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php')
+    ? dirname(__DIR__)
+    : dirname(__DIR__, 2);
+if (empty($GLOBALS['SEED_SKIP_BOOTSTRAP']) && !defined('BASE_PATH') && !defined('INSIGHT_BOOTSTRAP_LOADED')) {
+    require_once $__insightRoot . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php';
+}
+require_once $__insightRoot . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'report_packages.php';
+
 /**
  * Curva ABC de Clientes
  *
@@ -9,7 +17,6 @@
  * Equivalente ao Temp_Curva_ABC do ERP (QtdeVendida / TotalVenda / Total).
  */
 if (empty($GLOBALS['SEED_SKIP_BOOTSTRAP']) && !defined('BASE_PATH') && !defined('INSIGHT_BOOTSTRAP_LOADED')) { require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php'; }
-require_once __DIR__ . '/../app/report_packages.php';
 
 $dateFields = encode_date_fields([
     'Data de finalização' => 'IFNULL(vendas.DataFinalizacao, vendas.Data)',

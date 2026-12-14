@@ -238,13 +238,23 @@ function insight_update_check(?array $cfg = null): array
 function insight_path_is_protected(string $relative): bool
 {
     $relative = str_replace('\\', '/', ltrim($relative, '/'));
+
+    // Seeds do pacote padrão precisam atualizar (também vivem em app/seeds/)
+    if (preg_match('#^data/_seed_[^/]+\.php$#', $relative)) {
+        return false;
+    }
+
     foreach (insight_update_protected_paths() as $protected) {
         $protected = str_replace('\\', '/', $protected);
         if ($relative === $protected || str_starts_with($relative, rtrim($protected, '/') . '/')) {
             return true;
         }
     }
-    if ($relative === 'data' || str_starts_with($relative, 'data/')) {
+    // Percorre data/, mas não sobrescreve sqlite/key/backups (lista acima + regra geral)
+    if ($relative === 'data') {
+        return false;
+    }
+    if (str_starts_with($relative, 'data/')) {
         $base = basename($relative);
         if (in_array($base, ['.gitkeep', '.htaccess'], true)) {
             return false;
@@ -252,6 +262,34 @@ function insight_path_is_protected(string $relative): bool
         return true;
     }
     return false;
+}
+
+/** Copia _seed_*.php do pacote extraído (data/ e app/seeds) para a instalação. */
+function insight_copy_package_seeds(string $extractRoot, string $destRoot): int
+{
+    $copied = 0;
+    $pairs = [
+        ['data', 'data'],
+        ['app/seeds', 'app/seeds'],
+        ['data', 'app/seeds'], // fallback: seeds antigos só em data/ → app/seeds
+    ];
+    foreach ($pairs as [$fromRel, $toRel]) {
+        $fromDir = $extractRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $fromRel);
+        $toDir = $destRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $toRel);
+        if (!is_dir($fromDir)) {
+            continue;
+        }
+        if (!is_dir($toDir)) {
+            mkdir($toDir, 0775, true);
+        }
+        foreach (glob($fromDir . DIRECTORY_SEPARATOR . '_seed_*.php') ?: [] as $file) {
+            $dest = $toDir . DIRECTORY_SEPARATOR . basename($file);
+            if (@copy($file, $dest)) {
+                $copied++;
+            }
+        }
+    }
+    return $copied;
 }
 
 function insight_rm_tree(string $dir): void
@@ -536,13 +574,22 @@ function insight_update_apply(?array $cfg = null, bool $force = false): array
     }
 
     ensure_data_dir();
+    $seedCopies = insight_copy_package_seeds($root, BASE_PATH);
+    if ($seedCopies > 0) {
+        $log[] = "Seeds do pacote MyCommerce copiados: {$seedCopies} arquivo(s).";
+    }
 
     $newVersion = insight_app_version();
     $log[] = "Atualização concluída para v{$newVersion}. Arquivos: {$stats['copied']} · protegidos: {$stats['skipped']}.";
 
     // Novos seeds do pacote MyCommerce só entram na SQLite após install — sincroniza após update
     try {
-        require_once BASE_PATH . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'report_packages.php';
+        // Recarrega report_packages do disco (versão nova após o copy)
+        $pkg = BASE_PATH . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'report_packages.php';
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($pkg, true);
+        }
+        require_once $pkg;
         $sync = sync_mycommerce_packages();
         foreach ($sync['log'] as $line) {
             $log[] = 'Pacote MyCommerce: ' . $line;

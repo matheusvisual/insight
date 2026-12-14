@@ -3,6 +3,12 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.3.1] — 2026-12-14
+
+### Corrigido
+- Seeds do pacote MyCommerce passam a ficar em `app/seeds/` (a pasta `data/` era protegida no update e os arquivos `_seed_*.php` não chegavam no cliente)
+- Atualizador copia seeds explicitamente e sincroniza o pacote em todas as conexões
+
 ## [1.3.0] — 2026-12-14
 
 ### Adicionado

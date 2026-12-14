@@ -232,7 +232,11 @@ function install_report_package(string $package, int $connectionId): array
     $installed = 0;
     $failed = [];
     $reports = [];
-    $seedDir = BASE_PATH . DIRECTORY_SEPARATOR . 'data';
+    // app/seeds sobrescreve no update (data/ é protegido pelo atualizador)
+    $seedDirs = [
+        BASE_PATH . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'seeds',
+        BASE_PATH . DIRECTORY_SEPARATOR . 'data',
+    ];
     $titleKeys = report_package_title_keys($package);
 
     // Garante bootstrap canônico uma vez (evita require_once com path relativo diferente no Windows)
@@ -242,8 +246,15 @@ function install_report_package(string $package, int $connectionId): array
     }
 
     foreach ($catalog[$package]['seeds'] as $file) {
-        $path = $seedDir . DIRECTORY_SEPARATOR . $file;
-        if (!is_file($path)) {
+        $path = null;
+        foreach ($seedDirs as $seedDir) {
+            $candidate = $seedDir . DIRECTORY_SEPARATOR . $file;
+            if (is_file($candidate)) {
+                $path = $candidate;
+                break;
+            }
+        }
+        if ($path === null) {
             $failed[] = "{$file}: arquivo ausente";
             continue;
         }

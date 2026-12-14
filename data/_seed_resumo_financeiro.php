@@ -1,11 +1,18 @@
-<?php
+﻿<?php
+$__insightRoot = is_file(dirname(__DIR__) . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php')
+    ? dirname(__DIR__)
+    : dirname(__DIR__, 2);
+if (empty($GLOBALS['SEED_SKIP_BOOTSTRAP']) && !defined('BASE_PATH') && !defined('INSIGHT_BOOTSTRAP_LOADED')) {
+    require_once $__insightRoot . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php';
+}
+require_once $__insightRoot . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'report_packages.php';
+
 /**
  * Resumo Financeiro (apuração mensal)
  * Contas a receber/recebidas, a pagar/pagas, compras, produtos, serviços,
  * vendas, pedidos de compra, NF faturadas e total de notas.
  */
 if (empty($GLOBALS['SEED_SKIP_BOOTSTRAP']) && !defined('BASE_PATH') && !defined('INSIGHT_BOOTSTRAP_LOADED')) { require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php'; }
-require_once __DIR__ . '/../app/report_packages.php'; // SEED_PACKAGE_PATCHED
 
 $dateFields = encode_date_fields([
     'Período' => 'CURDATE()',
