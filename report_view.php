@@ -475,12 +475,14 @@ require __DIR__ . '/app/partials/header.php';
     </section>
 
     <section class="card abcde-panel" data-abcde hidden></section>
+    <section class="card abcde-panel" data-abc-clientes hidden></section>
     <section class="resumo-diario-panels" data-resumo-diario hidden></section>
     <section class="resumo-diario-panels" data-contas-pagar hidden></section>
     <section class="resumo-diario-panels" data-contas-receber hidden></section>
     <section class="resumo-diario-panels" data-fluxo-contas hidden></section>
     <section class="dre-panel" data-dre hidden></section>
     <section class="resumo-fin-panel" data-resumo-financeiro hidden></section>
+    <section class="card rxd-panel" data-receitas-despesas hidden></section>
     <section class="caixa-panel" data-caixa-fechamento hidden></section>
     <section class="orc-conv-panel" data-orcamentos-conversao hidden></section>
 
@@ -562,6 +564,19 @@ require __DIR__ . '/app/partials/header.php';
             'generated_at' => date('d/m/Y H:i'),
             'columns' => $result['columns'],
             'rows' => $result['rows'],
+            'query' => [
+                'c' => $request['choices'],
+                'p' => $request['params'],
+                'b' => $request['connections'],
+                'e' => $request['companies'],
+                'so' => $request['status_os'] ?? [],
+                'cat' => $request['categorias'] ?? [],
+                'sec' => $request['secoes'] ?? [],
+                'grp' => $request['grupos'] ?? [],
+                'sub' => $request['subgrupos'] ?? [],
+                'mar' => $request['marcas'] ?? [],
+                'forn' => $request['fornecedores'] ?? [],
+            ],
         ],
         JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP
     ) ?></script>
@@ -605,6 +620,84 @@ require __DIR__ . '/app/partials/header.php';
             <button type="button" class="btn btn-ghost" data-modal-close>Fechar</button>
             <button type="button" class="btn btn-success" data-abcde-export-xlsx>
                 <i class="bi bi-file-earmark-excel"></i> Exportar Excel
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="abc-clientes-modal" aria-hidden="true">
+    <div class="modal-backdrop" data-modal-close></div>
+    <div class="modal-dialog modal-xl">
+        <div class="modal-header">
+            <div>
+                <h2 data-abc-cli-modal-title>Clientes da curva</h2>
+                <p class="muted" data-abc-cli-modal-sub></p>
+            </div>
+            <button type="button" class="icon-btn" data-modal-close aria-label="Fechar"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="modal-body">
+            <div class="table-wrap abcde-modal-table-wrap">
+                <table class="data-table abcde-modal-table">
+                    <thead>
+                        <tr>
+                            <th>Pos.</th>
+                            <th>Código</th>
+                            <th>Cliente</th>
+                            <th>CNPJ</th>
+                            <th>Cidade</th>
+                            <th class="num">Vendas</th>
+                            <th class="num">Qtde</th>
+                            <th class="num">Total venda</th>
+                            <th class="num">Custo</th>
+                            <th class="num">Lucro</th>
+                            <th class="num">Margem %</th>
+                        </tr>
+                    </thead>
+                    <tbody data-abc-cli-modal-body></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <span class="muted" data-abc-cli-modal-count></span>
+            <div class="spacer"></div>
+            <button type="button" class="btn btn-ghost" data-modal-close>Fechar</button>
+            <button type="button" class="btn btn-danger" data-abc-cli-export-pdf>
+                <i class="bi bi-file-earmark-pdf"></i> PDF
+            </button>
+            <button type="button" class="btn btn-success" data-abc-cli-export-xlsx>
+                <i class="bi bi-file-earmark-excel"></i> Excel
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="rxd-modal" aria-hidden="true">
+    <div class="modal-backdrop" data-modal-close></div>
+    <div class="modal-dialog modal-xl">
+        <div class="modal-header">
+            <div>
+                <h2 data-rxd-modal-title>Detalhe</h2>
+                <p class="muted" data-rxd-modal-sub></p>
+            </div>
+            <button type="button" class="icon-btn" data-modal-close aria-label="Fechar"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="modal-body">
+            <div class="table-wrap abcde-modal-table-wrap">
+                <table class="data-table abcde-modal-table">
+                    <thead data-rxd-modal-head></thead>
+                    <tbody data-rxd-modal-body></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <span class="muted" data-rxd-modal-count></span>
+            <div class="spacer"></div>
+            <button type="button" class="btn btn-ghost" data-modal-close>Fechar</button>
+            <button type="button" class="btn btn-danger" data-rxd-export-pdf>
+                <i class="bi bi-file-earmark-pdf"></i> PDF
+            </button>
+            <button type="button" class="btn btn-success" data-rxd-export-xlsx>
+                <i class="bi bi-file-earmark-excel"></i> Excel
             </button>
         </div>
     </div>

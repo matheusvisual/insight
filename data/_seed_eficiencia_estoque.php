@@ -8,7 +8,7 @@
  * Faixas: 0–70% Ruim | 70–90% Excelente | 90–100% Péssimo
  * Flag "incluir negativo" afeta só o cálculo; positivos e negativos sempre aparecem.
  */
-require_once __DIR__ . '/../app/bootstrap.php';
+if (empty($GLOBALS['SEED_SKIP_BOOTSTRAP']) && !defined('BASE_PATH') && !defined('INSIGHT_BOOTSTRAP_LOADED')) { require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php'; }
 require_once __DIR__ . '/../app/report_packages.php';
 
 $dateFields = encode_date_fields([

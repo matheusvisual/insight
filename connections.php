@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/app/bootstrap.php';
+require_once __DIR__ . '/app/bootstrap.php';
 require_admin();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -59,7 +59,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $result = install_report_package($package, $id);
             if (!empty($result['ok'])) {
-                flash('success', "Pacote {$result['label']}: {$result['installed']}/{$result['total']} relatório(s) instalados/restaurados.");
+                $msg = "Pacote {$result['label']}: {$result['installed']}/{$result['total']} relatório(s) instalados/restaurados.";
+                if (!empty($result['error'])) {
+                    $msg .= ' ' . $result['error'];
+                }
+                flash('success', $msg);
             } else {
                 flash('error', $result['error'] ?? 'Falha ao instalar o pacote de relatórios.');
             }
@@ -139,6 +143,14 @@ report_packages_ensure_schema();
 $connections = db()->query('SELECT c.*, (SELECT COUNT(*) FROM report_connections rc WHERE rc.connection_id = c.id) AS reports_count
                             FROM connections c ORDER BY c.name COLLATE NOCASE')->fetchAll();
 
+$packageGaps = [];
+foreach ($connections as $c) {
+    $st = report_package_status('mycommerce', (int) $c['id']);
+    if ($st['missing'] > 0) {
+        $packageGaps[] = ['id' => (int) $c['id'], 'name' => $c['name'], 'missing' => $st['missing'], 'expected' => $st['expected']];
+    }
+}
+
 $pageTitle = 'Conexões de banco';
 $pageSubtitle = 'Configure os acessos às bases MySQL usadas pelos relatórios';
 $active = 'connections';
@@ -159,6 +171,32 @@ require __DIR__ . '/app/partials/header.php';
         <i class="bi bi-plus-lg"></i> Nova conexão
     </button>
 </div>
+
+<?php if ($packageGaps): ?>
+    <div class="card callout-card" style="margin-bottom: 18px; border-color: rgba(245, 158, 11, .45)">
+        <div class="callout-body">
+            <strong><i class="bi bi-exclamation-triangle"></i> Relatórios do pacote MyCommerce faltando</strong>
+            <p class="muted" style="margin: 6px 0 10px">
+                Atualizar o sistema copia os arquivos, mas os relatórios novos só entram na lista depois de
+                instalar/restaurar o <strong>Pacote padrão</strong> na conexão.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+                <?php foreach ($packageGaps as $gap): ?>
+                    <form method="post" data-confirm="Instalar/restaurar o pacote MyCommerce em “<?= e($gap['name']) ?>”?">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="install_package">
+                        <input type="hidden" name="package" value="mycommerce">
+                        <input type="hidden" name="id" value="<?= (int) $gap['id'] ?>">
+                        <button class="btn btn-primary btn-sm" type="submit">
+                            <i class="bi bi-box-seam"></i>
+                            <?= e($gap['name']) ?> · faltam <?= (int) $gap['missing'] ?>/<?= (int) $gap['expected'] ?>
+                        </button>
+                    </form>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
 
 <div class="card callout-card" style="margin-bottom: 18px">
     <div class="callout-body">
@@ -189,6 +227,8 @@ require __DIR__ . '/app/partials/header.php';
                 'has_password' => $c['password_enc'] !== '',
             ];
             $isMycommerce = ($c['sistema'] ?? '') === 'mycommerce';
+            $pkgStatus = report_package_status('mycommerce', (int) $c['id']);
+            $showPackageBtn = $isMycommerce || (int) $c['reports_count'] === 0 || $pkgStatus['missing'] > 0;
             ?>
             <article class="card conn-card" data-search="<?= e(mb_strtolower($c['name'] . ' ' . $c['host'] . ' ' . $c['database_name'])) ?>">
                 <div class="conn-head">
@@ -198,6 +238,11 @@ require __DIR__ . '/app/partials/header.php';
                         <span class="status-pill" data-status-for="<?= (int) $c['id'] ?>"><span class="dot"></span> Não testada</span>
                         <?php if ($isMycommerce): ?>
                             <span class="badge badge-soft" title="Sistema ERP">MyCommerce</span>
+                        <?php endif; ?>
+                        <?php if ($pkgStatus['missing'] > 0): ?>
+                            <span class="badge" style="background:#fef3c7;color:#92400e" title="Relatórios padrão faltando">
+                                Faltam <?= (int) $pkgStatus['missing'] ?>
+                            </span>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -210,13 +255,13 @@ require __DIR__ . '/app/partials/header.php';
                 <div class="card-actions">
                     <button class="btn btn-soft btn-sm" type="button" data-test-connection="<?= (int) $c['id'] ?>"><i class="bi bi-plug"></i> Testar</button>
                     <button class="btn btn-ghost btn-sm" type="button" data-open-connection='<?= e(json_encode($payload, JSON_UNESCAPED_UNICODE)) ?>'><i class="bi bi-pencil"></i> Editar</button>
-                    <?php if ($isMycommerce || (int) $c['reports_count'] === 0): ?>
+                    <?php if ($showPackageBtn): ?>
                         <form method="post" data-confirm="Instalar/restaurar o pacote padrão MyCommerce nesta conexão? Relatórios excluídos serão recriados.">
                             <?= csrf_field() ?>
                             <input type="hidden" name="action" value="install_package">
                             <input type="hidden" name="package" value="mycommerce">
                             <input type="hidden" name="id" value="<?= (int) $c['id'] ?>">
-                            <button class="btn btn-ghost btn-sm" type="submit" title="Instalar/restaurar relatórios padrão MyCommerce">
+                            <button class="btn <?= $pkgStatus['missing'] > 0 ? 'btn-primary' : 'btn-ghost' ?> btn-sm" type="submit" title="Instalar/restaurar relatórios padrão MyCommerce">
                                 <i class="bi bi-box-seam"></i> Pacote padrão
                             </button>
                         </form>

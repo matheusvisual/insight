@@ -779,12 +779,14 @@
         const kpis = $('[data-kpis]');
         const totalizacaoEl = $('[data-totalizacao]');
         const abcdeEl = $('[data-abcde]');
+        const abcClientesEl = $('[data-abc-clientes]');
         const resumoDiarioEl = $('[data-resumo-diario]');
         const contasPagarEl = $('[data-contas-pagar]');
         const contasReceberEl = $('[data-contas-receber]');
         const fluxoContasEl = $('[data-fluxo-contas]');
         const dreEl = $('[data-dre]');
         const resumoFinEl = $('[data-resumo-financeiro]');
+        const rxdEl = $('[data-receitas-despesas]');
         const caixaEl = $('[data-caixa-fechamento]');
         const orcConvEl = $('[data-orcamentos-conversao]');
         const gridsEl = $('[data-grids]');
@@ -810,7 +812,17 @@
         const isCaixaFormas = colIdx('ExibeCaixaFormas') >= 0 && colIdx('Forma') >= 0 && colIdx('ValorForma') >= 0;
         const isOrcConversao = colIdx('ExibeOrcamentosConversao') >= 0 && colIdx('QtdeVendido') >= 0 && colIdx('TaxaConversaoQtde') >= 0;
         const isOrcAnalitico = colIdx('ExibeOrcamentosAnalitico') >= 0 && colIdx('StatusLabel') >= 0 && colIdx('TotalPedido') >= 0;
+        const isAbcClientes = colIdx('ExibeCurvaAbcClientes') >= 0 && colIdx('Curva') >= 0 && colIdx('CodigoCliente') >= 0;
+        const isAbcClientesResumo = colIdx('ExibeCurvaAbcResumo') >= 0 && colIdx('Curva') >= 0;
+        const isReceitasDespesas = colIdx('ExibeReceitasDespesas') >= 0 && colIdx('ValorVendas') >= 0 && colIdx('TotalDespesas') >= 0;
+        const isReceitasDetalhe = colIdx('ExibeReceitasDetalhe') >= 0 && colIdx('ValorVendas') >= 0;
+        const isDespesasDetalhe = colIdx('ExibeDespesasDetalhe') >= 0 && colIdx('ValorPago') >= 0;
+        let abcCliCurveFilter = '';
+        let abcCliModalItems = [];
+        let abcCliState = null;
         let resumoFinChart = null;
+        const rxdCache = { receitas: null, despesas: null };
+        let rxdModalState = { tipo: '', periodo: '', anoMes: '', columns: [], rows: [], valueKey: '' };
         const resumoFinMetrics = [
             { key: 'ContasReceber', label: 'C. A Receber', color: '#ef4444' },
             { key: 'ContasRecebidas', label: 'C. Recebidas', color: '#22c55e' },
@@ -1269,6 +1281,240 @@
         const abcdeExportBtn = $('[data-abcde-export-xlsx]');
         if (abcdeExportBtn) abcdeExportBtn.addEventListener('click', exportAbcdeModal);
 
+        const calcAbcClientes = () => {
+            if (!isAbcClientes) return null;
+            const iCurva = colIdx('Curva');
+            const iVenda = colIdx('TotalVenda');
+            const iQtd = colIdx('QtdeVendida');
+            const iCusto = colIdx('TotalCusto');
+            const iLucro = colIdx('Lucro');
+            const buckets = { A: { itens: 0, venda: 0, qtd: 0, custo: 0, lucro: 0, items: [] }, B: { itens: 0, venda: 0, qtd: 0, custo: 0, lucro: 0, items: [] }, C: { itens: 0, venda: 0, qtd: 0, custo: 0, lucro: 0, items: [] } };
+            rows.forEach((r) => {
+                const curva = String(r[iCurva] ?? '').toUpperCase();
+                if (!buckets[curva]) return;
+                const item = {
+                    curva,
+                    posicao: pick(r, 'Posicao'),
+                    codigo: pick(r, 'CodigoCliente'),
+                    cliente: pick(r, 'RazaoCliente') ?? '',
+                    fantasia: pick(r, 'NomeFantasia') ?? '',
+                    cnpj: pick(r, 'CNPJ') ?? '',
+                    cidade: pick(r, 'Cidade') ?? '',
+                    uf: pick(r, 'UF') ?? '',
+                    qtdeVendas: Number(pick(r, 'QtdeVendas')) || 0,
+                    quantidade: Number(iQtd >= 0 ? r[iQtd] : 0) || 0,
+                    valor: Number(iVenda >= 0 ? r[iVenda] : 0) || 0,
+                    custo: Number(iCusto >= 0 ? r[iCusto] : 0) || 0,
+                    lucro: Number(iLucro >= 0 ? r[iLucro] : 0) || 0,
+                    margem: Number(pick(r, 'MargemPct')) || 0,
+                    ticket: Number(pick(r, 'TicketMedio')) || 0,
+                    total: Number(pick(r, 'Total')) || 0,
+                };
+                buckets[curva].itens += 1;
+                buckets[curva].venda += item.valor;
+                buckets[curva].qtd += item.quantidade;
+                buckets[curva].custo += item.custo;
+                buckets[curva].lucro += item.lucro;
+                buckets[curva].items.push(item);
+            });
+            const totalItens = rows.length;
+            const totalVenda = Object.values(buckets).reduce((a, b) => a + b.venda, 0);
+            const totalCusto = Object.values(buckets).reduce((a, b) => a + b.custo, 0);
+            const totalLucro = Object.values(buckets).reduce((a, b) => a + b.lucro, 0);
+            const curves = ['A', 'B', 'C'].map((c) => {
+                const b = buckets[c];
+                return {
+                    curva: c,
+                    itens: b.itens,
+                    pctItens: totalItens ? (b.itens / totalItens) * 100 : 0,
+                    valor: b.venda,
+                    pctVenda: totalVenda ? (b.venda / totalVenda) * 100 : 0,
+                    qtd: b.qtd,
+                    custo: b.custo,
+                    lucro: b.lucro,
+                    pctLucro: totalLucro ? (b.lucro / totalLucro) * 100 : 0,
+                    items: b.items,
+                };
+            });
+            return { curves, totalItens, totalVenda, totalCusto, totalLucro };
+        };
+
+        const openAbcClientesCurve = (curva) => {
+            const curve = abcCliState?.curves?.find((c) => c.curva === curva);
+            if (!curve) return;
+            abcCliModalItems = curve.items;
+            const modal = $('#abc-clientes-modal');
+            if (!modal) return;
+            $('[data-abc-cli-modal-title]', modal).textContent = `Curva ${curva} · clientes`;
+            $('[data-abc-cli-modal-sub]', modal).textContent =
+                `${curve.itens.toLocaleString('pt-BR')} cliente(s) · venda ${fmtNumber(curve.valor)} · lucro ${fmtNumber(curve.lucro)} · ${fmtNumber(curve.pctVenda, 2)}% da venda`;
+            $('[data-abc-cli-modal-count]', modal).textContent = `${abcCliModalItems.length.toLocaleString('pt-BR')} registro(s)`;
+            $('[data-abc-cli-modal-body]', modal).innerHTML = abcCliModalItems.map((it) => `
+                <tr>
+                    <td class="num">${escapeHtml(it.posicao ?? '')}</td>
+                    <td>${escapeHtml(it.codigo ?? '')}</td>
+                    <td title="${escapeHtml(it.cliente ?? '')}">${escapeHtml(it.cliente ?? '')}${it.fantasia ? `<div class="muted">${escapeHtml(it.fantasia)}</div>` : ''}</td>
+                    <td class="mono">${escapeHtml(it.cnpj ?? '')}</td>
+                    <td>${escapeHtml([it.cidade, it.uf].filter(Boolean).join(' / '))}</td>
+                    <td class="num">${fmtNumber(it.qtdeVendas, 0)}</td>
+                    <td class="num">${fmtNumber(it.quantidade)}</td>
+                    <td class="num">${fmtNumber(it.valor)}</td>
+                    <td class="num">${fmtNumber(it.custo)}</td>
+                    <td class="num">${fmtNumber(it.lucro)}</td>
+                    <td class="num">${fmtNumber(it.margem, 2)}</td>
+                </tr>`).join('') || `<tr><td colspan="11" class="empty-row">Nenhum cliente nesta curva.</td></tr>`;
+            openModal(modal);
+            setAbcCliCurveFilter(curva);
+        };
+
+        const exportAbcCliXlsx = () => {
+            if (typeof XLSX === 'undefined') return toast('Biblioteca do Excel não carregou. Verifique a internet.', 'error');
+            if (!abcCliModalItems.length) return toast('Não há clientes para exportar.', 'error');
+            const headers = ['Posição', 'Código', 'Cliente', 'Fantasia', 'CNPJ', 'Cidade', 'UF', 'Vendas', 'Qtde', 'Total venda', 'Custo', 'Lucro', 'Margem %'];
+            const aoa = [
+                headers,
+                ...abcCliModalItems.map((it) => [
+                    it.posicao, it.codigo, it.cliente, it.fantasia, it.cnpj, it.cidade, it.uf,
+                    Number(it.qtdeVendas) || 0, Number(it.quantidade) || 0, Number(it.valor) || 0,
+                    Number(it.custo) || 0, Number(it.lucro) || 0, Number(it.margem) || 0,
+                ]),
+            ];
+            const ws = XLSX.utils.aoa_to_sheet(aoa);
+            Object.keys(ws).forEach((ref) => {
+                const cell = ws[ref];
+                if (ref[0] === '!' || !cell || cell.t !== 'n') return;
+                cell.z = Number.isInteger(cell.v) ? '#,##0' : '#,##0.00';
+            });
+            const wb = XLSX.utils.book_new();
+            const curve = abcCliModalItems[0]?.curva || 'X';
+            XLSX.utils.book_append_sheet(wb, ws, `Curva ${curve}`.slice(0, 31));
+            const name = `${String(data.title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}-curva-${String(curve).toLowerCase()}.xlsx`;
+            XLSX.writeFile(wb, name, { compression: true });
+            toast('Excel da curva gerado.');
+        };
+
+        const exportAbcCliPdf = () => {
+            if (!window.jspdf?.jsPDF) return toast('Biblioteca de PDF não carregou. Verifique a internet.', 'error');
+            if (!abcCliModalItems.length) return toast('Não há clientes para exportar.', 'error');
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+            const curve = abcCliModalItems[0]?.curva || 'X';
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(14);
+            doc.text(`${data.title} · Curva ${curve}`, 28, 32);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.text(`${abcCliModalItems.length} cliente(s) · gerado em ${data.generated_at || ''}`, 28, 46);
+            doc.autoTable({
+                head: [['Pos.', 'Código', 'Cliente', 'CNPJ', 'Cidade', 'Vendas', 'Qtde', 'Total venda', 'Custo', 'Lucro', 'Margem %']],
+                body: abcCliModalItems.map((it) => [
+                    it.posicao, it.codigo, it.cliente, it.cnpj,
+                    [it.cidade, it.uf].filter(Boolean).join('/'),
+                    fmtNumber(it.qtdeVendas, 0), fmtNumber(it.quantidade), fmtNumber(it.valor),
+                    fmtNumber(it.custo), fmtNumber(it.lucro), fmtNumber(it.margem, 2),
+                ]),
+                startY: 58,
+                styles: { fontSize: 7.5, cellPadding: 2.5 },
+                headStyles: { fillColor: [79, 70, 229], textColor: 255 },
+                alternateRowStyles: { fillColor: [248, 249, 255] },
+            });
+            doc.save(`${String(data.title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}-curva-${String(curve).toLowerCase()}.pdf`);
+            toast('PDF da curva gerado.');
+        };
+
+        const syncAbcCliFilterChips = () => {
+            $$('[data-abc-cli-filter]').forEach((btn) => {
+                const val = btn.dataset.abcCliFilter || '';
+                btn.classList.toggle('active', val === abcCliCurveFilter);
+            });
+        };
+
+        let abcCliUiReady = false;
+        const setAbcCliCurveFilter = (curva, refresh = true) => {
+            abcCliCurveFilter = curva || '';
+            syncAbcCliFilterChips();
+            if (refresh && abcCliUiReady) {
+                renderGrids();
+                draw();
+            }
+        };
+
+        const renderAbcClientes = () => {
+            if (!abcClientesEl) return;
+            if (!isAbcClientes) {
+                abcClientesEl.hidden = true;
+                abcCliState = null;
+                return;
+            }
+            const dataAbc = calcAbcClientes();
+            abcCliState = dataAbc;
+            if (!dataAbc) {
+                abcClientesEl.hidden = true;
+                return;
+            }
+            abcClientesEl.hidden = false;
+            const rowsHtml = dataAbc.curves.map((c) => `
+                <tr data-abc-cli-curve="${c.curva}" title="Clique para ver os clientes da curva ${c.curva}">
+                    <td><span class="abcde-class">CURVA ${c.curva}</span></td>
+                    <td class="num">${c.itens.toLocaleString('pt-BR')}</td>
+                    <td class="num">${fmtNumber(c.pctItens, 2)}%</td>
+                    <td class="num">${fmtNumber(c.valor)}</td>
+                    <td class="num">${fmtNumber(c.pctVenda, 2)}%</td>
+                    <td class="num">${fmtNumber(c.qtd)}</td>
+                    <td class="num">${fmtNumber(c.custo)}</td>
+                    <td class="num">${fmtNumber(c.lucro)}</td>
+                </tr>`).join('');
+            abcClientesEl.innerHTML = `
+                <div class="abcde-head">
+                    <h3><i class="bi bi-pie-chart-fill"></i> Curva ABC · Clientes</h3>
+                    <p class="hint">A = 20% · B = 30% · C = 50% dos clientes · clique na curva para listar · use o filtro no grid</p>
+                </div>
+                <div class="abc-cli-filters" data-abc-cli-filters>
+                    <button type="button" class="chip active" data-abc-cli-filter="">Todas</button>
+                    <button type="button" class="chip" data-abc-cli-filter="A">Curva A</button>
+                    <button type="button" class="chip" data-abc-cli-filter="B">Curva B</button>
+                    <button type="button" class="chip" data-abc-cli-filter="C">Curva C</button>
+                </div>
+                <div class="abcde-table-wrap">
+                    <table class="abcde-table">
+                        <thead>
+                            <tr>
+                                <th>Classificação</th>
+                                <th class="num">Clientes</th>
+                                <th class="num">% clientes</th>
+                                <th class="num">Vlr venda</th>
+                                <th class="num">% venda</th>
+                                <th class="num">Qtde</th>
+                                <th class="num">Custo</th>
+                                <th class="num">Lucro</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                </div>
+                <div class="abcde-foot">
+                    <div class="abcde-metric"><span>Clientes</span><strong>${dataAbc.totalItens.toLocaleString('pt-BR')}</strong></div>
+                    <div class="abcde-metric is-accent"><span>Total venda</span><strong>${fmtNumber(dataAbc.totalVenda)}</strong></div>
+                    <div class="abcde-metric"><span>Custo</span><strong>${fmtNumber(dataAbc.totalCusto)}</strong></div>
+                    <div class="abcde-metric"><span>Lucro</span><strong>${fmtNumber(dataAbc.totalLucro)}</strong></div>
+                </div>`;
+            abcClientesEl.onclick = (e) => {
+                const row = e.target.closest('[data-abc-cli-curve]');
+                if (row && abcClientesEl.contains(row)) {
+                    openAbcClientesCurve(row.dataset.abcCliCurve);
+                    return;
+                }
+                const chip = e.target.closest('[data-abc-cli-filter]');
+                if (chip && abcClientesEl.contains(chip)) {
+                    setAbcCliCurveFilter(chip.dataset.abcCliFilter || '');
+                }
+            };
+            syncAbcCliFilterChips();
+        };
+
+        $('[data-abc-cli-export-xlsx]')?.addEventListener('click', exportAbcCliXlsx);
+        $('[data-abc-cli-export-pdf]')?.addEventListener('click', exportAbcCliPdf);
+
         const calcResumoVendedor = () => {
             const sum = (...names) => {
                 for (const name of names) {
@@ -1460,6 +1706,29 @@
                 pushCard('stat-amber', 'bi-arrow-down-circle', 'C. Recebidas', `R$ ${fmtNumber(sumM('ContasRecebidas'))}`);
                 pushCard('stat-indigo', 'bi-arrow-up-circle', 'C. Pagas', `R$ ${fmtNumber(sumM('ContasPagas'))}`);
                 pushCard('stat-teal', 'bi-receipt', 'NF faturadas', `R$ ${fmtNumber(sumM('NFFaturadas'))}`);
+            } else if (isReceitasDespesas) {
+                const sumM = (key) => {
+                    const i = colIdx(key);
+                    return i < 0 ? 0 : rows.reduce((acc, r) => acc + (Number(r[i]) || 0), 0);
+                };
+                const vendas = sumM('ValorVendas');
+                const desp = sumM('TotalDespesas');
+                const saldo = vendas - desp;
+                pushCard('stat-cyan', 'bi-graph-up-arrow', 'Receitas', `R$ ${fmtNumber(vendas)}`);
+                pushCard('stat-amber', 'bi-graph-down-arrow', 'Despesas', `R$ ${fmtNumber(desp)}`);
+                pushCard(saldo >= 0 ? 'stat-teal' : 'stat-pink', 'bi-wallet2', 'Saldo', `R$ ${fmtNumber(saldo)}`,
+                    vendas ? `${fmtNumber((saldo / vendas) * 100, 1)}% das receitas` : '—');
+                pushCard('stat-indigo', 'bi-calendar3', 'Meses', rows.length.toLocaleString('pt-BR'));
+            } else if (isReceitasDetalhe) {
+                const iVal = colIdx('ValorVendas');
+                const total = iVal < 0 ? 0 : rows.reduce((acc, r) => acc + (Number(r[iVal]) || 0), 0);
+                pushCard('stat-cyan', 'bi-graph-up-arrow', 'Receitas', `R$ ${fmtNumber(total)}`);
+                pushCard('stat-indigo', 'bi-receipt', 'Vendas', rows.length.toLocaleString('pt-BR'));
+            } else if (isDespesasDetalhe) {
+                const iVal = colIdx('ValorPago');
+                const total = iVal < 0 ? 0 : rows.reduce((acc, r) => acc + (Number(r[iVal]) || 0), 0);
+                pushCard('stat-amber', 'bi-graph-down-arrow', 'Despesas', `R$ ${fmtNumber(total)}`);
+                pushCard('stat-indigo', 'bi-receipt', 'Títulos', rows.length.toLocaleString('pt-BR'));
             } else if (isNotasFiscais) {
                 const iTipo = colIdx('TipoRegistro');
                 const iSeq = colIdx('Sequencia');
@@ -1799,12 +2068,14 @@
                 </div>`).join('');
             renderTotalizacao();
             renderAbcde();
+            renderAbcClientes();
             renderResumoDiario();
             renderContasPagar();
             renderContasReceber();
             renderFluxoContas();
             renderDre();
             renderResumoFinanceiro();
+            renderReceitasDespesas();
             renderCaixaFechamento();
             renderOrcamentosConversao();
         };
@@ -2495,6 +2766,230 @@
             }
         };
 
+        const fetchRxdTab = async (tipo) => {
+            const key = tipo === 'receitas' ? 'receitas' : 'despesas';
+            if (rxdCache[key]) return rxdCache[key];
+            const res = await api('report_run', {
+                id: data.id,
+                tab: key,
+                query: data.query || {},
+                limit: 20000,
+            });
+            if (!res.ok) throw new Error(res.error || 'Falha ao carregar detalhe.');
+            rxdCache[key] = { columns: res.columns || [], rows: res.rows || [] };
+            return rxdCache[key];
+        };
+
+        const openRxdModal = async (tipo, anoMes, periodoLabel) => {
+            const modal = $('#rxd-modal');
+            if (!modal) return;
+            const isRec = tipo === 'receitas';
+            $('[data-rxd-modal-title]', modal).textContent = isRec ? 'Receitas do período' : 'Despesas do período';
+            $('[data-rxd-modal-sub]', modal).textContent = `${periodoLabel || anoMes || 'Período'} · carregando…`;
+            $('[data-rxd-modal-head]', modal).innerHTML = '';
+            $('[data-rxd-modal-body]', modal).innerHTML = '<tr><td class="empty-row">Carregando…</td></tr>';
+            $('[data-rxd-modal-count]', modal).textContent = '';
+            openModal(modal);
+            try {
+                const pack = await fetchRxdTab(tipo);
+                const iAno = pack.columns.indexOf('AnoMes');
+                const filtered = anoMes && iAno >= 0
+                    ? pack.rows.filter((r) => String(r[iAno] ?? '') === String(anoMes))
+                    : pack.rows;
+                const preferRec = ['CodigoVenda', 'NPedido', 'DataFinalizacao', 'RazaoCliente', 'Vendedor', 'CanalVenda', 'Tipo', 'ValorVendas', 'TotalPedido'];
+                const preferDesp = ['Sequencia', 'DataQuitacao', 'RazaoSocial', 'NDocumento', 'PlanoContas', 'DescHistorico', 'Modalidade', 'Valor', 'ValorPago'];
+                const prefer = isRec ? preferRec : preferDesp;
+                const cols = prefer.map((n) => pack.columns.indexOf(n)).filter((i) => i >= 0);
+                const useCols = cols.length ? cols : pack.columns.map((_, i) => i).filter((i) => !/^Exibe|Banco|Empresa unificada$/i.test(pack.columns[i]));
+                const valueKey = isRec ? 'ValorVendas' : 'ValorPago';
+                const iVal = pack.columns.indexOf(valueKey);
+                const total = iVal < 0 ? 0 : filtered.reduce((acc, r) => acc + (Number(r[iVal]) || 0), 0);
+                rxdModalState = {
+                    tipo,
+                    periodo: periodoLabel || anoMes,
+                    anoMes,
+                    columns: useCols.map((i) => pack.columns[i]),
+                    rows: filtered.map((r) => useCols.map((i) => r[i])),
+                    valueKey,
+                    rawColumns: pack.columns,
+                    rawRows: filtered,
+                };
+                $('[data-rxd-modal-sub]', modal).textContent =
+                    `${periodoLabel || anoMes || 'Período'} · ${filtered.length.toLocaleString('pt-BR')} registro(s) · total R$ ${fmtNumber(total)}`;
+                $('[data-rxd-modal-count]', modal).textContent = `${filtered.length.toLocaleString('pt-BR')} registro(s)`;
+                $('[data-rxd-modal-head]', modal).innerHTML = `<tr>${useCols.map((i) =>
+                    `<th${/valor|total|pago|frete/i.test(pack.columns[i]) ? ' class="num"' : ''}>${escapeHtml(pack.columns[i])}</th>`
+                ).join('')}</tr>`;
+                $('[data-rxd-modal-body]', modal).innerHTML = filtered.length
+                    ? filtered.map((r) => `<tr>${useCols.map((i) => {
+                        const name = pack.columns[i];
+                        const v = r[i];
+                        const num = /valor|total|pago|frete|juro|desconto/i.test(name);
+                        return `<td${num ? ' class="num"' : ''}>${num ? fmtNumber(v) : escapeHtml(v ?? '')}</td>`;
+                    }).join('')}</tr>`).join('')
+                    : `<tr><td colspan="${useCols.length}" class="empty-row">Nenhum lançamento neste mês.</td></tr>`;
+            } catch (err) {
+                $('[data-rxd-modal-sub]', modal).textContent = periodoLabel || anoMes || '';
+                $('[data-rxd-modal-body]', modal).innerHTML =
+                    `<tr><td class="empty-row">${escapeHtml(err.message || 'Erro ao carregar.')}</td></tr>`;
+            }
+        };
+
+        const exportRxdXlsx = () => {
+            if (typeof XLSX === 'undefined') return toast('Biblioteca do Excel não carregou. Verifique a internet.', 'error');
+            if (!rxdModalState.rawRows?.length) return toast('Não há dados para exportar.', 'error');
+            const cols = rxdModalState.columns;
+            const idx = cols.map((c) => rxdModalState.rawColumns.indexOf(c));
+            const aoa = [cols, ...rxdModalState.rawRows.map((r) => idx.map((i) => r[i]))];
+            const ws = XLSX.utils.aoa_to_sheet(aoa);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, (rxdModalState.tipo || 'Detalhe').slice(0, 31));
+            const slug = String(data.title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
+            XLSX.writeFile(wb, `${slug}-${rxdModalState.tipo}-${rxdModalState.anoMes || 'periodo'}.xlsx`, { compression: true });
+            toast('Excel gerado.');
+        };
+
+        const exportRxdPdf = () => {
+            if (!window.jspdf?.jsPDF) return toast('Biblioteca de PDF não carregou. Verifique a internet.', 'error');
+            if (!rxdModalState.rawRows?.length) return toast('Não há dados para exportar.', 'error');
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+            const title = `${data.title} · ${rxdModalState.tipo === 'receitas' ? 'Receitas' : 'Despesas'} · ${rxdModalState.periodo || ''}`;
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(13);
+            doc.text(title, 28, 28);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.text(`${rxdModalState.rawRows.length} registro(s) · ${data.generated_at || ''}`, 28, 42);
+            const cols = rxdModalState.columns;
+            const idx = cols.map((c) => rxdModalState.rawColumns.indexOf(c));
+            doc.autoTable({
+                head: [cols],
+                body: rxdModalState.rawRows.map((r) => cols.map((name, pos) => {
+                    const i = idx[pos];
+                    const v = r[i];
+                    return /valor|total|pago|frete|juro|desconto/i.test(String(name)) ? fmtNumber(v) : String(v ?? '');
+                })),
+                startY: 52,
+                styles: { fontSize: 7.5, cellPadding: 2.5 },
+                headStyles: { fillColor: [15, 23, 42], textColor: 255 },
+                alternateRowStyles: { fillColor: [248, 250, 252] },
+            });
+            const slug = String(data.title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
+            doc.save(`${slug}-${rxdModalState.tipo}-${rxdModalState.anoMes || 'periodo'}.pdf`);
+            toast('PDF gerado.');
+        };
+
+        const renderReceitasDespesas = () => {
+            if (!rxdEl || !isReceitasDespesas) {
+                if (rxdEl) rxdEl.hidden = true;
+                return;
+            }
+            const iPeriodo = colIdx('Periodo');
+            const iAnoMes = colIdx('AnoMes');
+            const iVendas = colIdx('ValorVendas');
+            const iDesp = colIdx('TotalDespesas');
+            const iQv = colIdx('QtdeVendas');
+            const iQd = colIdx('QtdeDespesas');
+            const byMonth = new Map();
+            rows.forEach((r) => {
+                const key = String(r[iAnoMes] ?? r[iPeriodo] ?? '');
+                const prev = byMonth.get(key) || {
+                    periodo: String(r[iPeriodo] ?? key),
+                    anoMes: key,
+                    vendas: 0,
+                    despesas: 0,
+                    qVendas: 0,
+                    qDespesas: 0,
+                };
+                prev.vendas += Number(r[iVendas]) || 0;
+                prev.despesas += Number(r[iDesp]) || 0;
+                prev.qVendas += Number(r[iQv]) || 0;
+                prev.qDespesas += Number(r[iQd]) || 0;
+                byMonth.set(key, prev);
+            });
+            const months = [...byMonth.values()].sort((a, b) => String(a.anoMes).localeCompare(String(b.anoMes)));
+            const totV = months.reduce((a, m) => a + m.vendas, 0);
+            const totD = months.reduce((a, m) => a + m.despesas, 0);
+            const totS = totV - totD;
+
+            rxdEl.hidden = false;
+            rxdEl.innerHTML = `
+                <div class="rxd-head">
+                    <div>
+                        <h3><i class="bi bi-arrow-left-right"></i> Receitas × Despesas</h3>
+                        <p class="muted">Clique em <strong>Receitas</strong> ou <strong>Despesas</strong> para ver o detalhe do mês</p>
+                    </div>
+                    <div class="rxd-totals">
+                        <span class="rxd-pill is-rec">Receitas R$ ${fmtNumber(totV)}</span>
+                        <span class="rxd-pill is-desp">Despesas R$ ${fmtNumber(totD)}</span>
+                        <span class="rxd-pill ${totS >= 0 ? 'is-ok' : 'is-neg'}">Saldo R$ ${fmtNumber(totS)}</span>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table rxd-table">
+                        <thead>
+                            <tr>
+                                <th>Período</th>
+                                <th class="num">Qtde vendas</th>
+                                <th class="num">Receitas</th>
+                                <th class="num">Qtde despesas</th>
+                                <th class="num">Despesas</th>
+                                <th class="num">Saldo</th>
+                                <th class="num">Resultado %</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${months.map((m) => {
+                                const saldo = m.vendas - m.despesas;
+                                const pct = m.vendas ? (saldo / m.vendas) * 100 : null;
+                                return `<tr>
+                                    <td>${escapeHtml(m.periodo)}</td>
+                                    <td class="num">${m.qVendas.toLocaleString('pt-BR')}</td>
+                                    <td class="num">
+                                        <button type="button" class="rxd-link is-rec" data-rxd-open="receitas" data-ano-mes="${escapeHtml(m.anoMes)}" data-periodo="${escapeHtml(m.periodo)}" title="Ver receitas">
+                                            R$ ${fmtNumber(m.vendas)}
+                                        </button>
+                                    </td>
+                                    <td class="num">${m.qDespesas.toLocaleString('pt-BR')}</td>
+                                    <td class="num">
+                                        <button type="button" class="rxd-link is-desp" data-rxd-open="despesas" data-ano-mes="${escapeHtml(m.anoMes)}" data-periodo="${escapeHtml(m.periodo)}" title="Ver despesas">
+                                            R$ ${fmtNumber(m.despesas)}
+                                        </button>
+                                    </td>
+                                    <td class="num ${saldo >= 0 ? 'is-ok' : 'is-neg'}">R$ ${fmtNumber(saldo)}</td>
+                                    <td class="num">${pct === null ? '—' : `${fmtNumber(pct, 2)}%`}</td>
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <th>Total</th>
+                                <th class="num">${months.reduce((a, m) => a + m.qVendas, 0).toLocaleString('pt-BR')}</th>
+                                <th class="num">
+                                    <button type="button" class="rxd-link is-rec" data-rxd-open="receitas" data-ano-mes="" data-periodo="Todo o período">R$ ${fmtNumber(totV)}</button>
+                                </th>
+                                <th class="num">${months.reduce((a, m) => a + m.qDespesas, 0).toLocaleString('pt-BR')}</th>
+                                <th class="num">
+                                    <button type="button" class="rxd-link is-desp" data-rxd-open="despesas" data-ano-mes="" data-periodo="Todo o período">R$ ${fmtNumber(totD)}</button>
+                                </th>
+                                <th class="num ${totS >= 0 ? 'is-ok' : 'is-neg'}">R$ ${fmtNumber(totS)}</th>
+                                <th class="num">${totV ? `${fmtNumber((totS / totV) * 100, 2)}%` : '—'}</th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>`;
+
+            rxdEl.onclick = (e) => {
+                const btn = e.target.closest('[data-rxd-open]');
+                if (!btn || !rxdEl.contains(btn)) return;
+                openRxdModal(btn.dataset.rxdOpen, btn.dataset.anoMes || '', btn.dataset.periodo || '');
+            };
+        };
+
+        $('[data-rxd-export-xlsx]')?.addEventListener('click', exportRxdXlsx);
+        $('[data-rxd-export-pdf]')?.addEventListener('click', exportRxdPdf);
+
         const renderOrcamentosConversao = () => {
             if (!orcConvEl || !(isOrcConversao || isOrcAnalitico)) {
                 if (orcConvEl) orcConvEl.hidden = true;
@@ -3182,6 +3677,65 @@
                 const picked = prefer.map(colIdx).filter((i) => i >= 0);
                 return picked.length ? picked : columns.map((_, i) => i);
             }
+            if (colIdx('ExibeCurvaAbcClientes') >= 0) {
+                const prefer = [
+                    'Banco', 'Curva', 'Posicao', 'CodigoCliente', 'RazaoCliente', 'NomeFantasia', 'CNPJ',
+                    'Cidade', 'UF', 'QtdeVendas', 'QtdeVendida', 'TotalVenda', 'TotalCusto', 'Lucro',
+                    'MargemPct', 'TicketMedio', 'Total',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeCurvaAbcResumo') >= 0) {
+                const prefer = [
+                    'Banco', 'Curva', 'QtdeClientes', 'PctClientes', 'QtdeVendida', 'TotalVenda', 'PctVenda',
+                    'TotalCusto', 'Lucro', 'MargemMediaPct', 'TicketMedio',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeVendasPorClienteResumo') >= 0) {
+                const prefer = [
+                    'Banco', 'CodigoCliente', 'RazaoCliente', 'NomeFantasia', 'CPFCNPJ', 'Cidade', 'UF',
+                    'QtdeVendas', 'TotalPedido', 'ValorFinalPagamentos', 'TotalProdutos', 'TotalCusto',
+                    'Lucro', 'MargemPct', 'TicketMedio', 'TotalComissao', 'ValorFrete', 'CR',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeVendasPorClienteAnalitico') >= 0) {
+                const prefer = [
+                    'Banco', 'CodigoVenda', 'NPedido', 'Data', 'DataFinalizacao', 'CodigoCliente', 'RazaoCliente',
+                    'NomeFantasia', 'Cidade', 'UF', 'Vendedor', 'DescricaoCanalVenda', 'Tipo',
+                    'TotalPedido', 'ValorFinalPagamentos', 'TotalProdutos', 'TotalCusto', 'TotalComissao',
+                    'ValorFrete', 'CR', 'NF', 'FormaParcelamento',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeReceitasDespesas') >= 0) {
+                const prefer = [
+                    'Banco', 'Periodo', 'QtdeVendas', 'ValorVendas', 'QtdeDespesas', 'TotalDespesas', 'Saldo', 'ResultadoPct',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeReceitasDetalhe') >= 0) {
+                const prefer = [
+                    'Banco', 'Periodo', 'CodigoVenda', 'NPedido', 'DataFinalizacao', 'RazaoCliente', 'Vendedor',
+                    'CanalVenda', 'Tipo', 'ValorVendas', 'TotalPedido', 'ValorFrete',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeDespesasDetalhe') >= 0) {
+                const prefer = [
+                    'Banco', 'Periodo', 'Sequencia', 'DataQuitacao', 'RazaoSocial', 'NDocumento', 'PlanoContas',
+                    'DescHistorico', 'Modalidade', 'Valor', 'ValorPago', 'NomeBanco',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
             return columns.map((_, i) => i);
         };
         let visibleCols = defaultVisibleForTab();
@@ -3327,17 +3881,25 @@
                 btn.classList.toggle('active', btn.dataset.mode === 'Empresa unificada');
             });
         }
-        const pageSize = () => (pageSizeSel.value === 'all' ? Math.max(rows.length, 1) : (Number(pageSizeSel.value) || 50));
+        const pageSize = () => (pageSizeSel.value === 'all' ? Math.max(getActiveRows().length, 1) : (Number(pageSizeSel.value) || 50));
+
+        const getActiveRows = () => {
+            if (!isAbcClientes || !abcCliCurveFilter) return rows;
+            const iCurva = colIdx('Curva');
+            if (iCurva < 0) return rows;
+            return rows.filter((r) => String(r[iCurva] ?? '').toUpperCase() === abcCliCurveFilter);
+        };
 
         const renderGrids = () => {
             gridsEl.innerHTML = '';
             grids = [];
+            const activeRows = getActiveRows();
             const groupIdx = mode === 'all' ? -1 : colIdx(mode);
             const groups = new Map();
             if (groupIdx < 0) {
-                groups.set(null, rows);
+                groups.set(null, activeRows);
             } else {
-                rows.forEach((r) => {
+                activeRows.forEach((r) => {
                     const k = r[groupIdx] ?? '(vazio)';
                     if (!groups.has(k)) groups.set(k, []);
                     groups.get(k).push(r);
@@ -3367,7 +3929,9 @@
         const applySearch = () => {
             const term = search.value.trim().toLowerCase();
             const visible = grids.reduce((acc, g) => acc + g.setFilter(term), 0);
-            countEl.textContent = `${visible.toLocaleString('pt-BR')} de ${rows.length.toLocaleString('pt-BR')} registro(s)`;
+            const totalActive = getActiveRows().length;
+            const filtro = abcCliCurveFilter ? ` · curva ${abcCliCurveFilter}` : '';
+            countEl.textContent = `${visible.toLocaleString('pt-BR')} de ${totalActive.toLocaleString('pt-BR')} registro(s)${filtro}`;
         };
 
         let searchTimer;
@@ -3387,7 +3951,9 @@
         labelSel.innerHTML = columns.map((c, i) => `<option value="${i}">${escapeHtml(c)}</option>`).join('');
         valueSel.innerHTML = valueCols.map((i) => `<option value="${i}">${escapeHtml(columns[i])}</option>`).join('');
         const preferredLabel = (
-            isEficienciaEstoque
+            isAbcClientes || isAbcClientesResumo
+                ? ['Curva', 'RazaoCliente', 'CodigoCliente', 'Banco']
+                : isEficienciaEstoque
                 ? ['Vendedor', 'Secao', 'GrupoProduto', 'SubGrupo', 'MarcaFabricante', 'FaixaEficiencia', 'NomeEmpresa', 'Empresa unificada', 'Banco']
                 : data.tab === 'servicos' || data.tab === 'produtos'
                 ? ['Empresa unificada', 'Banco', 'Categoria', 'StatusOS']
@@ -3399,6 +3965,12 @@
                             ? ['Descricao', 'Natureza', 'Banco']
                             : isResumoFinanceiro
                                 ? ['Apuracao', 'AnoMes', 'Banco']
+                                : isReceitasDespesas
+                                    ? ['Periodo', 'AnoMes', 'Banco']
+                                    : isReceitasDetalhe
+                                        ? ['RazaoCliente', 'Vendedor', 'CanalVenda', 'Periodo', 'Banco']
+                                        : isDespesasDetalhe
+                                            ? ['RazaoSocial', 'PlanoContas', 'DescHistorico', 'Periodo', 'Banco']
                                 : isNotasFiscais
                                     ? ['TipoRegistro', 'CFOP_PROD', 'UF', 'RazaoSocial', 'Data']
                                     : isCompras
@@ -3429,11 +4001,16 @@
         ).map(colIdx).find((i) => i >= 0);
         labelSel.value = String(preferredLabel ?? 0);
         const preferredValue = valueCols.find((i) => /^totalvendas$/i.test(columns[i]))
+            ?? (isAbcClientes || isAbcClientesResumo ? valueCols.find((i) => /^totalvenda$/i.test(columns[i])) : null)
+            ?? (isAbcClientes ? valueCols.find((i) => /^lucro$/i.test(columns[i])) : null)
             ?? (isEficienciaEstoque ? valueCols.find((i) => /^eficienciapct$/i.test(columns[i])) : null)
             ?? (isEficienciaEstoque ? valueCols.find((i) => /^custoestoque$/i.test(columns[i])) : null)
             ?? (isEficienciaEstoque ? valueCols.find((i) => /^estoquecadastrado$/i.test(columns[i])) : null)
             ?? (isDre ? valueCols.find((i) => /^valor$/i.test(columns[i])) : null)
             ?? (isResumoFinanceiro ? valueCols.find((i) => /^vendas$/i.test(columns[i])) : null)
+            ?? (isReceitasDespesas ? valueCols.find((i) => /^valorvendas$/i.test(columns[i])) : null)
+            ?? (isReceitasDetalhe ? valueCols.find((i) => /^valorvendas$/i.test(columns[i])) : null)
+            ?? (isDespesasDetalhe ? valueCols.find((i) => /^valorpago$/i.test(columns[i])) : null)
             ?? (isNotasFiscais ? valueCols.find((i) => /^valortotalproduto$/i.test(columns[i])) : null)
             ?? (isNotasFiscais ? valueCols.find((i) => /^totalnf$/i.test(columns[i])) : null)
             ?? (isCompras ? valueCols.find((i) => /^valortotalnota$/i.test(columns[i])) : null)
@@ -3456,8 +4033,8 @@
             ?? valueCols.find((i) => /valor|total/i.test(columns[i]))
             ?? valueCols[0];
         if (preferredValue !== undefined) valueSel.value = String(preferredValue);
-        if (isResumoFinanceiro) typeSel.value = 'line';
-        else if (isEficienciaEstoque || data.tab === 'servicos' || data.tab === 'produtos' || data.category === 'Vendas' || isContasPagar || isContasReceber || isFluxoContas || isDre || isNotasFiscais || isCompras || isDevolucoes || isServicosExecucao || isCaixaFechamento || isCaixaMovimentos || isCaixaFormas || isOrcConversao || isOrcAnalitico) typeSel.value = 'hbar';
+        if (isResumoFinanceiro || isReceitasDespesas) typeSel.value = 'line';
+        else if (isEficienciaEstoque || data.tab === 'servicos' || data.tab === 'produtos' || data.category === 'Vendas' || isContasPagar || isContasReceber || isFluxoContas || isDre || isNotasFiscais || isCompras || isDevolucoes || isServicosExecucao || isCaixaFechamento || isCaixaMovimentos || isCaixaFormas || isOrcConversao || isOrcAnalitico || isReceitasDetalhe || isDespesasDetalhe) typeSel.value = 'hbar';
         if (!valueCols.length) {
             aggSel.value = 'count';
             valueSel.closest('label').hidden = true;
@@ -3732,52 +4309,102 @@
 
             const vis = visibleCols;
             const { jsPDF } = window.jspdf;
+            const fewCols = vis.length <= 6;
             const format = vis.length > 16 ? 'a3' : 'a4';
-            const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format });
+            const orientation = fewCols ? 'portrait' : 'landscape';
+            const doc = new jsPDF({ orientation, unit: 'pt', format });
             const pageW = doc.internal.pageSize.getWidth();
             const pageH = doc.internal.pageSize.getHeight();
-            const fontSize = vis.length > 40 ? 4.5 : vis.length > 28 ? 5.5 : vis.length > 18 ? 6.5 : vis.length > 10 ? 7.5 : 8.5;
+            const fontSize = vis.length > 40 ? 5 : vis.length > 28 ? 6 : vis.length > 18 ? 7 : vis.length > 10 ? 8 : fewCols ? 9.5 : 8.5;
             const totalsCols = vis.filter((i) => valueCols.includes(i));
-            const margin = 28;
+            const margin = 36;
+            const headerH = 64;
+            const brand = [15, 23, 42];
+            const accent = [220, 38, 38];
+            const soft = [248, 250, 252];
+            const moneyRe = /(valor|total|pago|custo|lucro|frete|comissao|saldo|receb|pagament|entrada|pedido|ipi|icms|desconto|juro|margem|ticket|cr$|qtde|qtd|peso|volume|pct|%|eficiencia)/i;
+            const isMoneyCol = (i) => numericCols.includes(i) && moneyRe.test(columns[i]);
+            const cellPdf = (r, i) => {
+                const v = r[i];
+                if (v === null || v === undefined || v === '') return '';
+                if (isMoneyCol(i)) return fmtNumber(v);
+                return plainCell(v);
+            };
 
             const drawHeader = () => {
-                doc.setFillColor(99, 102, 241);
-                doc.rect(0, 0, pageW, 54, 'F');
-                doc.setFillColor(139, 92, 246);
-                doc.rect(pageW * 0.55, 0, pageW * 0.45, 54, 'F');
+                doc.setFillColor(...brand);
+                doc.rect(0, 0, pageW, headerH, 'F');
+                doc.setFillColor(...accent);
+                doc.rect(0, headerH - 3, pageW, 3, 'F');
                 doc.setTextColor(255, 255, 255);
                 doc.setFont('helvetica', 'bold');
-                doc.setFontSize(15);
-                doc.text(data.title, margin, 25);
+                doc.setFontSize(14);
+                doc.text(String(data.title || 'Relatório'), margin, 26);
                 doc.setFont('helvetica', 'normal');
-                doc.setFontSize(8.5);
-                doc.text(doc.splitTextToSize(data.filters.join('   •   '), pageW - margin * 2 - 150)[0] || '', margin, 42);
-                doc.text(`Insight · ${data.generated_at}`, pageW - margin, 25, { align: 'right' });
+                doc.setFontSize(8);
+                const filterLine = (data.filters || []).join('  ·  ');
+                const clipped = doc.splitTextToSize(filterLine, pageW - margin * 2 - 110);
+                doc.text(clipped[0] || '', margin, 44);
+                doc.setFontSize(8);
+                doc.text('Reltorios', pageW - margin, 24, { align: 'right' });
+                doc.text(String(data.generated_at || ''), pageW - margin, 38, { align: 'right' });
             };
             const drawFooter = () => {
+                doc.setDrawColor(226, 232, 240);
+                doc.setLineWidth(0.6);
+                doc.line(margin, pageH - 28, pageW - margin, pageH - 28);
                 doc.setFontSize(7.5);
-                doc.setTextColor(120, 120, 140);
-                doc.text(`Gerado por ${data.user} em ${data.generated_at}`, margin, pageH - 14);
+                doc.setTextColor(100, 116, 139);
+                doc.text(`Gerado por ${data.user || ''} · ${data.generated_at || ''}`, margin, pageH - 14);
                 doc.text(`Página ${doc.internal.getCurrentPageInfo().pageNumber} de {total}`, pageW - margin, pageH - 14, { align: 'right' });
             };
 
-            let startY = 70;
-            const fullFilters = doc.splitTextToSize(data.filters.join('   •   '), pageW - margin * 2);
-            if (fullFilters.length > 1) {
+            let startY = headerH + 16;
+            const filterLines = doc.splitTextToSize((data.filters || []).join('   ·   '), pageW - margin * 2);
+            if (filterLines.length) {
+                doc.setFillColor(...soft);
+                const boxH = Math.min(72, 14 + filterLines.length * 11);
+                doc.roundedRect(margin, startY, pageW - margin * 2, boxH, 4, 4, 'F');
+                doc.setFont('helvetica', 'bold');
                 doc.setFontSize(8);
-                doc.setTextColor(80, 80, 100);
-                doc.text(fullFilters, margin, startY);
-                startY += fullFilters.length * 10 + 6;
+                doc.setTextColor(...brand);
+                doc.text('Filtros aplicados', margin + 10, startY + 12);
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(7.5);
+                doc.setTextColor(71, 85, 105);
+                doc.text(filterLines.slice(0, 4), margin + 10, startY + 24);
+                startY += boxH + 12;
+            }
+
+            if (totalsCols.length && rows.length) {
+                const kpiW = Math.min(150, (pageW - margin * 2 - 8 * Math.min(totalsCols.length, 4)) / Math.min(totalsCols.length, 4));
+                const kpis = totalsCols.slice(0, 4);
+                kpis.forEach((i, idx) => {
+                    const x = margin + idx * (kpiW + 8);
+                    const sum = rows.reduce((acc, r) => acc + (Number(r[i]) || 0), 0);
+                    doc.setFillColor(255, 255, 255);
+                    doc.setDrawColor(226, 232, 240);
+                    doc.roundedRect(x, startY, kpiW, 38, 4, 4, 'FD');
+                    doc.setFontSize(7);
+                    doc.setTextColor(100, 116, 139);
+                    doc.text(String(columns[i]).slice(0, 22), x + 8, startY + 14);
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(10);
+                    doc.setTextColor(...brand);
+                    doc.text(fmtNumber(sum), x + 8, startY + 30);
+                    doc.setFont('helvetica', 'normal');
+                });
+                startY += 50;
             }
 
             exportGroups().forEach((g, gi) => {
                 if (g.name !== null) {
-                    if (gi > 0 && startY > pageH - 120) { doc.addPage(); startY = 70; }
+                    if (gi > 0 && startY > pageH - 140) { doc.addPage(); startY = headerH + 16; }
                     doc.setFont('helvetica', 'bold');
-                    doc.setFontSize(11);
-                    doc.setTextColor(79, 70, 229);
-                    doc.text(`${g.name}  (${g.rows.length.toLocaleString('pt-BR')} reg.)`, margin, startY + 4);
-                    startY += 12;
+                    doc.setFontSize(10);
+                    doc.setTextColor(...accent);
+                    doc.text(`${g.name}  ·  ${g.rows.length.toLocaleString('pt-BR')} registro(s)`, margin, startY + 4);
+                    startY += 14;
                 }
                 const foot = totalsCols.length ? [vis.map((i, pos) => totalsCols.includes(i)
                     ? fmtNumber(g.rows.reduce((acc, r) => acc + (Number(r[i]) || 0), 0))
@@ -3785,20 +4412,27 @@
 
                 doc.autoTable({
                     head: [vis.map((i) => columns[i])],
-                    body: g.rows.map((r) => vis.map((i) => plainCell(r[i]))),
+                    body: g.rows.map((r) => vis.map((i) => cellPdf(r, i))),
                     foot,
                     startY,
-                    margin: { left: margin, right: margin, top: 66, bottom: 30 },
+                    margin: { left: margin, right: margin, top: headerH + 8, bottom: 36 },
                     theme: 'grid',
-                    styles: { font: 'helvetica', fontSize, cellPadding: 2.5, overflow: 'linebreak', lineColor: [226, 229, 240], lineWidth: 0.4, textColor: [30, 30, 50] },
-                    headStyles: { fillColor: [79, 70, 229], textColor: 255, fontStyle: 'bold', halign: 'left' },
-                    footStyles: { fillColor: [238, 240, 255], textColor: [49, 46, 129], fontStyle: 'bold' },
-                    alternateRowStyles: { fillColor: [248, 249, 255] },
+                    styles: {
+                        font: 'helvetica', fontSize, cellPadding: fewCols ? 4 : 2.8,
+                        overflow: 'linebreak', lineColor: [226, 232, 240], lineWidth: 0.4,
+                        textColor: [15, 23, 42], valign: 'middle',
+                    },
+                    headStyles: {
+                        fillColor: brand, textColor: 255, fontStyle: 'bold',
+                        halign: 'left', cellPadding: fewCols ? 5 : 3.2,
+                    },
+                    footStyles: { fillColor: soft, textColor: brand, fontStyle: 'bold' },
+                    alternateRowStyles: { fillColor: [252, 252, 253] },
                     columnStyles: Object.fromEntries(vis.map((i, pos) => [pos, numericCols.includes(i) ? { halign: 'right' } : {}])),
                     showFoot: 'lastPage',
                     didDrawPage: () => { drawHeader(); drawFooter(); },
                 });
-                startY = doc.lastAutoTable.finalY + 24;
+                startY = doc.lastAutoTable.finalY + 20;
             });
 
             doc.putTotalPages('{total}');
@@ -3840,6 +4474,7 @@
             });
         }
 
+        abcCliUiReady = true;
         renderKpis();
         renderGrids();
         if (rows.length) {

@@ -3,7 +3,7 @@
  * Compras – entradas com itens
  * Filtros: fornecedor, seção, grupo, subgrupo, marca, modelo (X = sem nota).
  */
-require_once __DIR__ . '/../app/bootstrap.php';
+if (empty($GLOBALS['SEED_SKIP_BOOTSTRAP']) && !defined('BASE_PATH') && !defined('INSIGHT_BOOTSTRAP_LOADED')) { require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php'; }
 require_once __DIR__ . '/../app/report_packages.php'; // SEED_PACKAGE_PATCHED
 
 $dateFields = encode_date_fields([

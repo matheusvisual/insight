@@ -264,6 +264,57 @@ try {
             }
             json_response(install_report_package($package, $cid));
 
+        case 'report_run':
+            $id = (int) ($input['id'] ?? 0);
+            $stmt = db()->prepare('SELECT * FROM reports WHERE id = ?');
+            $stmt->execute([$id]);
+            $report = $stmt->fetch();
+            if (!$report) {
+                json_response(['ok' => false, 'error' => 'Relatório não encontrado.'], 404);
+            }
+            $tabSlug = trim((string) ($input['tab'] ?? ''));
+            $tabSql = null;
+            if ($tabSlug !== '') {
+                $tab = report_tab($id, $tabSlug);
+                if (!$tab) {
+                    json_response(['ok' => false, 'error' => 'Aba não encontrada.'], 404);
+                }
+                $tabSql = $tab['sql_query'];
+            }
+            $query = is_array($input['query'] ?? null) ? $input['query'] : [];
+            if ($tabSlug !== '') {
+                $query['tab'] = $tabSlug;
+            }
+            $request = report_request($report, $query, $tabSql);
+            $limit = min(20000, max(100, (int) ($input['limit'] ?? REPORT_VIEW_LIMIT)));
+            $result = run_report($request['sql'], $request, $limit);
+            json_response([
+                'ok' => true,
+                'tab' => $tabSlug,
+                'columns' => $result['columns'],
+                'rows' => $result['rows'],
+                'time_ms' => $result['time_ms'],
+                'sources' => $result['sources'],
+            ]);
+
+        case 'consulta_produto_buscar':
+            require_once __DIR__ . '/app/consulta_produto.php';
+            $busca = trim((string) ($input['busca'] ?? $input['q'] ?? ''));
+            $cids = $input['connections'] ?? $input['b'] ?? null;
+            if (is_array($cids)) {
+                $cids = array_values(array_filter(array_map('intval', $cids)));
+            } else {
+                $cids = null;
+            }
+            $limit = (int) ($input['limit'] ?? 40);
+            json_response(consulta_produto_search($busca, $cids, $limit));
+
+        case 'consulta_produto_detalhe':
+            require_once __DIR__ . '/app/consulta_produto.php';
+            $cid = (int) ($input['connection_id'] ?? $input['c'] ?? 0);
+            $codigo = (int) ($input['codigo'] ?? $input['produto'] ?? $input['p'] ?? 0);
+            json_response(consulta_produto_detalhe($cid, $codigo));
+
         default:
             json_response(['ok' => false, 'error' => 'Ação inválida.'], 400);
     }

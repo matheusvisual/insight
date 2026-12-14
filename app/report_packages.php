@@ -42,6 +42,9 @@ function report_packages_catalog(): array
                 '_seed_resumo_financeiro.php',
                 '_seed_dre.php',
                 '_seed_eficiencia_estoque.php',
+                '_seed_curva_abc_clientes.php',
+                '_seed_vendas_por_cliente.php',
+                '_seed_receitas_despesas.php',
             ],
         ],
     ];
@@ -198,6 +201,9 @@ function report_package_title_keys(string $package): array
         'Resumo Financeiro' => 'mycommerce:resumo_financeiro',
         'DRE – Análise de Resultado' => 'mycommerce:dre',
         'Eficiência de Estoque' => 'mycommerce:eficiencia_estoque',
+        'Curva ABC Clientes' => 'mycommerce:curva_abc_clientes',
+        'Vendas por Cliente' => 'mycommerce:vendas_por_cliente',
+        'Receitas × Despesas' => 'mycommerce:receitas_despesas',
     ];
 }
 
@@ -221,12 +227,19 @@ function install_report_package(string $package, int $connectionId): array
     $GLOBALS['SEED_CONNECTION_ID'] = $connectionId;
     $GLOBALS['SEED_QUIET'] = true;
     $GLOBALS['SEED_PACKAGE'] = $package;
+    $GLOBALS['SEED_SKIP_BOOTSTRAP'] = true;
 
     $installed = 0;
     $failed = [];
     $reports = [];
     $seedDir = BASE_PATH . DIRECTORY_SEPARATOR . 'data';
     $titleKeys = report_package_title_keys($package);
+
+    // Garante bootstrap canônico uma vez (evita require_once com path relativo diferente no Windows)
+    $bootstrap = realpath(BASE_PATH . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php');
+    if ($bootstrap) {
+        require_once $bootstrap;
+    }
 
     foreach ($catalog[$package]['seeds'] as $file) {
         $path = $seedDir . DIRECTORY_SEPARATOR . $file;
@@ -249,6 +262,7 @@ function install_report_package(string $package, int $connectionId): array
             $failed[] = "{$file}: " . $e->getMessage();
         }
     }
+    unset($GLOBALS['SEED_SKIP_BOOTSTRAP']);
 
     // Garante package_key nos relatórios do pacote
     $upd = db()->prepare('UPDATE reports SET package_key = ? WHERE title = ?');
@@ -262,51 +276,131 @@ function install_report_package(string $package, int $connectionId): array
     db()->prepare('UPDATE connections SET sistema = ?, updated_at = datetime(\'now\',\'localtime\') WHERE id = ?')
         ->execute([$package, $connectionId]);
 
+    $missingFiles = array_values(array_filter($failed, static fn ($f) => str_contains($f, 'arquivo ausente')));
+    $otherFails = array_values(array_filter($failed, static fn ($f) => !str_contains($f, 'arquivo ausente')));
+    $ok = $installed > 0 && $otherFails === [];
+    $error = null;
+    if ($otherFails) {
+        $error = 'Falhas: ' . implode(' · ', array_slice($otherFails, 0, 3));
+    } elseif ($missingFiles) {
+        $error = 'Arquivos de seed ausentes em data/ (copie do pacote Insight): '
+            . implode(' · ', array_map(static function (string $f): string {
+                return explode(':', $f, 2)[0];
+            }, array_slice($missingFiles, 0, 5)));
+        // Ainda considera sucesso parcial se instalou a maior parte
+        $ok = $installed > 0;
+    }
+
     return [
-        'ok' => $installed > 0 && count($failed) === 0,
+        'ok' => $ok,
         'package' => $package,
         'label' => $catalog[$package]['label'],
         'installed' => $installed,
         'total' => count($catalog[$package]['seeds']),
         'failed' => $failed,
         'reports' => $reports,
-        'error' => $failed ? ('Falhas: ' . implode(' · ', array_slice($failed, 0, 3))) : null,
+        'error' => $error,
     ];
 }
 
 /**
  * Status do pacote na conexão (quantos padrão existem / faltam).
  *
- * @return array{package:string,label:string,expected:int,present:int,missing:int}
+ * @return array{package:string,label:string,expected:int,present:int,missing:int,missing_keys:list<string>}
  */
 function report_package_status(string $package, int $connectionId): array
 {
     report_packages_ensure_schema();
     $catalog = report_packages_catalog();
     $expected = count($catalog[$package]['seeds'] ?? []);
-    $prefix = $package . ':%';
+    $titleKeys = report_package_title_keys($package);
+    $expectedKeys = array_values(array_unique(array_values($titleKeys)));
+    if ($expectedKeys) {
+        $expected = max($expected, count($expectedKeys));
+    }
+
     $st = db()->prepare(
-        "SELECT COUNT(DISTINCT r.id) FROM reports r
+        "SELECT DISTINCT r.package_key FROM reports r
          INNER JOIN report_connections rc ON rc.report_id = r.id
          WHERE rc.connection_id = ? AND r.package_key LIKE ?"
     );
-    $st->execute([$connectionId, $prefix]);
-    $present = (int) $st->fetchColumn();
+    $st->execute([$connectionId, $package . ':%']);
+    $presentKeys = array_values(array_filter(array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN))));
+    $present = count($presentKeys);
+
     // fallback: títulos conhecidos se package_key ainda vazio
-    if ($present === 0) {
+    if ($present === 0 && $titleKeys) {
+        $titles = array_keys($titleKeys);
+        $in = implode(',', array_fill(0, count($titles), '?'));
         $st2 = db()->prepare(
-            'SELECT COUNT(DISTINCT r.id) FROM reports r
+            "SELECT COUNT(DISTINCT r.id) FROM reports r
              INNER JOIN report_connections rc ON rc.report_id = r.id
-             WHERE rc.connection_id = ?'
+             WHERE rc.connection_id = ? AND r.title IN ($in)"
         );
-        $st2->execute([$connectionId]);
-        $present = min($expected, (int) $st2->fetchColumn());
+        $st2->execute(array_merge([$connectionId], $titles));
+        $present = (int) $st2->fetchColumn();
     }
+
+    $missingKeys = array_values(array_diff($expectedKeys, $presentKeys));
     return [
         'package' => $package,
         'label' => $catalog[$package]['label'] ?? $package,
         'expected' => $expected,
         'present' => $present,
         'missing' => max(0, $expected - $present),
+        'missing_keys' => $missingKeys,
+    ];
+}
+
+/**
+ * Reinstala/atualiza o pacote MyCommerce em todas as conexões marcadas (ou todas, se vazio).
+ *
+ * @return array{ok:bool,synced:int,failed:list<string>,log:list<string>}
+ */
+function sync_mycommerce_packages(?array $connectionIds = null): array
+{
+    report_packages_ensure_schema();
+    $log = [];
+    $failed = [];
+    $synced = 0;
+
+    if ($connectionIds === null) {
+        $rows = db()->query(
+            "SELECT id, name, sistema FROM connections
+             WHERE sistema = 'mycommerce' OR sistema = '' OR sistema IS NULL
+             ORDER BY id"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        // Prefere só MyCommerce; se nenhuma marcada, sincroniza todas
+        $mc = array_values(array_filter($rows, static fn ($r) => ($r['sistema'] ?? '') === 'mycommerce'));
+        $rows = $mc ?: $rows;
+        $connectionIds = array_map(static fn ($r) => (int) $r['id'], $rows);
+    }
+
+    foreach ($connectionIds as $cid) {
+        $cid = (int) $cid;
+        if ($cid <= 0) {
+            continue;
+        }
+        $status = report_package_status('mycommerce', $cid);
+        try {
+            $result = install_report_package('mycommerce', $cid);
+            if (!empty($result['ok'])) {
+                $synced++;
+                $log[] = "Conexão #{$cid}: {$result['installed']}/{$result['total']} relatórios (faltavam {$status['missing']}).";
+            } else {
+                $failed[] = "Conexão #{$cid}: " . ($result['error'] ?? 'falha');
+                $log[] = "Conexão #{$cid}: falha — " . ($result['error'] ?? '');
+            }
+        } catch (Throwable $e) {
+            $failed[] = "Conexão #{$cid}: " . $e->getMessage();
+            $log[] = "Conexão #{$cid}: erro — " . $e->getMessage();
+        }
+    }
+
+    return [
+        'ok' => $synced > 0 && !$failed,
+        'synced' => $synced,
+        'failed' => $failed,
+        'log' => $log,
     ];
 }

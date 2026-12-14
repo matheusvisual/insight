@@ -4,7 +4,7 @@
  * Grid: uma linha por venda (permite montar painéis de parcelamento/modalidade/resumo).
  * Painéis JS: resumo diário, formas de parcelamento, modalidade e à vista/à prazo.
  */
-require_once __DIR__ . '/../app/bootstrap.php';
+if (empty($GLOBALS['SEED_SKIP_BOOTSTRAP']) && !defined('BASE_PATH') && !defined('INSIGHT_BOOTSTRAP_LOADED')) { require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php'; }
 require_once __DIR__ . '/../app/report_packages.php'; // SEED_PACKAGE_PATCHED
 
 $dateFields = encode_date_fields([

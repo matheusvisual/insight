@@ -1,12 +1,16 @@
 <?php
 declare(strict_types=1);
 
-const APP_NAME = 'Insight';
-const APP_TAGLINE = 'Gestão de Indicadores';
-const REPORT_VIEW_LIMIT = 5000;
-const REPORT_PREVIEW_LIMIT = 50;
+// Inclusão dupla (Windows/require_once com paths distintos) não redeclarar funções
+if (!defined('INSIGHT_BOOTSTRAP_LOADED')) {
+define('INSIGHT_BOOTSTRAP_LOADED', true);
+
+define('APP_NAME', 'Insight');
+define('APP_TAGLINE', 'Gestão de Indicadores');
+define('REPORT_VIEW_LIMIT', 5000);
+define('REPORT_PREVIEW_LIMIT', 50);
 /** Senha exigida para excluir relatórios (hash de Dgpii123@). */
-const REPORT_DELETE_PASS_HASH = '$2y$10$K9l0V1ScT9kRlbltW/qFleV06zZnERETn6EpWCLDTioqDMt/0X7y6';
+define('REPORT_DELETE_PASS_HASH', '$2y$10$K9l0V1ScT9kRlbltW/qFleV06zZnERETn6EpWCLDTioqDMt/0X7y6');
 
 /** Versão da aplicação (arquivo VERSION na raiz). */
 function app_version(): string
@@ -579,11 +583,11 @@ function param_default(string $name): string
  *   {{produto_facet}}                    1=1 se algum filtro de produto ativo; senão 1=0
  *   {{nome|Rótulo A=expr A|Rótulo B=expr B}}  campo de escolha
  */
-const SQL_MACRO_RE = '/\{\{\s*([a-zA-Z_]\w*)\s*(?:\|([^}]*))?\}\}/';
-const SQL_LIST_MACROS = [
+define('SQL_MACRO_RE', '/\{\{\s*([a-zA-Z_]\w*)\s*(?:\|([^}]*))?\}\}/');
+define('SQL_LIST_MACROS', [
     'empresas', 'status_os', 'categorias', 'periodo', 'data_periodo',
     'secoes', 'grupos', 'subgrupos', 'marcas', 'fornecedores', 'produto_facet',
-];
+]);
 
 function sql_choices(string $sql): array
 {
@@ -1262,4 +1266,5 @@ function run_report(string $sql, array $request, int $limitPerConnection = 0): a
         'has_company' => $empresaIdx !== null,
         'time_ms' => round((microtime(true) - $start) * 1000, 1),
     ];
+}
 }

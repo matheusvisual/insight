@@ -540,6 +540,22 @@ function insight_update_apply(?array $cfg = null, bool $force = false): array
     $newVersion = insight_app_version();
     $log[] = "Atualização concluída para v{$newVersion}. Arquivos: {$stats['copied']} · protegidos: {$stats['skipped']}.";
 
+    // Novos seeds do pacote MyCommerce só entram na SQLite após install — sincroniza após update
+    try {
+        require_once BASE_PATH . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'report_packages.php';
+        $sync = sync_mycommerce_packages();
+        foreach ($sync['log'] as $line) {
+            $log[] = 'Pacote MyCommerce: ' . $line;
+        }
+        if (!empty($sync['failed'])) {
+            $log[] = 'Aviso: alguns relatórios padrão não sincronizaram. Use Conexões → Pacote padrão.';
+        } elseif ($sync['synced'] > 0) {
+            $log[] = "Pacote MyCommerce sincronizado em {$sync['synced']} conexão(ões).";
+        }
+    } catch (Throwable $e) {
+        $log[] = 'Aviso: não foi possível sincronizar pacote de relatórios: ' . $e->getMessage();
+    }
+
     insight_rm_tree($extractDir);
     @unlink($zipFile);
 

@@ -3,6 +3,19 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.3.0] — 2026-12-14
+
+### Adicionado
+- Relatório **Vendas por Cliente** (resumo + analítico)
+- Relatório **Receitas × Despesas** (financeiro) com modais de detalhe
+- Relatório **Curva ABC Clientes**
+- **Consulta produto** multi-base (preço/estoque e comparação de preço)
+- Após atualizar o sistema, o pacote MyCommerce é sincronizado automaticamente nas conexões
+
+### Alterado
+- PDF de impressão dos relatórios (cabeçalho, filtros, KPIs e formatação)
+- Tela de conexões avisa e destaca quando faltam relatórios do pacote padrão
+
 ## [1.2.0] — 2026-12-10
 
 ### Adicionado
