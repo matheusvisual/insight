@@ -297,6 +297,67 @@ try {
                 'sources' => $result['sources'],
             ]);
 
+        case 'consultor_config_save':
+            api_admin();
+            require_once __DIR__ . '/app/consultor.php';
+            $cfg = consultor_save_config($input, (int) (current_user()['id'] ?? 0));
+            json_response([
+                'ok' => true,
+                'config' => [
+                    'enabled' => $cfg['enabled'],
+                    'has_api_key' => $cfg['has_api_key'],
+                    'model' => $cfg['model'],
+                ],
+            ]);
+
+        case 'consultor_test':
+            api_admin();
+            require_once __DIR__ . '/app/consultor.php';
+            if (!empty($input['api_key'])) {
+                consultor_save_config([
+                    'api_key' => $input['api_key'],
+                    'enabled' => !empty($input['enabled']),
+                    'model' => $input['model'] ?? null,
+                ], (int) (current_user()['id'] ?? 0));
+            }
+            json_response(consultor_test_api());
+
+        case 'consultor_chat':
+            require_once __DIR__ . '/app/consultor.php';
+            $msg = trim((string) ($input['message'] ?? ''));
+            if ($msg === '') {
+                json_response(['ok' => false, 'error' => 'Digite uma mensagem.'], 422);
+            }
+            $history = is_array($input['history'] ?? null) ? $input['history'] : [];
+            $history = array_slice($history, -12);
+            $cleanHistory = [];
+            foreach ($history as $h) {
+                if (!is_array($h)) {
+                    continue;
+                }
+                $cleanHistory[] = [
+                    'role' => (($h['role'] ?? '') === 'assistant') ? 'assistant' : 'user',
+                    'content' => mb_substr(trim((string) ($h['content'] ?? '')), 0, 8000),
+                ];
+            }
+            $uid = (int) (current_user()['id'] ?? 0);
+            $threadId = (int) ($input['thread_id'] ?? 0);
+            if ($threadId <= 0) {
+                $threadId = consultor_create_thread($uid, mb_substr($msg, 0, 60));
+            }
+            consultor_save_message($threadId, 'user', $msg);
+            $result = consultor_chat($cleanHistory, $msg);
+            if (!empty($result['ok'])) {
+                consultor_save_message(
+                    $threadId,
+                    'assistant',
+                    (string) ($result['reply'] ?? ''),
+                    is_array($result['artifacts'] ?? null) ? $result['artifacts'] : []
+                );
+            }
+            $result['thread_id'] = $threadId;
+            json_response($result);
+
         case 'consulta_produto_buscar':
             require_once __DIR__ . '/app/consulta_produto.php';
             $busca = trim((string) ($input['busca'] ?? $input['q'] ?? ''));

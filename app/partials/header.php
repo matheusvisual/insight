@@ -9,6 +9,7 @@ $nav = [
         ['key' => 'dashboard', 'href' => 'index.php', 'icon' => 'bi-grid-1x2-fill', 'label' => 'Dashboard'],
         ['key' => 'reports', 'href' => 'reports.php', 'icon' => 'bi-file-earmark-bar-graph-fill', 'label' => 'Relatórios'],
         ['key' => 'consulta_produto', 'href' => 'consulta_produto.php', 'icon' => 'bi-box-seam', 'label' => 'Consulta produto'],
+        ['key' => 'consultor', 'href' => 'consultor.php', 'icon' => 'bi-robot', 'label' => 'Consultor IA'],
         ['key' => 'install', 'href' => 'instalar.php', 'icon' => 'bi-box-arrow-in-down', 'label' => 'Instalar app'],
     ],
     'Ajustes Fiscais' => [
@@ -46,7 +47,7 @@ if (is_admin()) {
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="assets/css/app.css?v=58">
+    <link rel="stylesheet" href="assets/css/app.css?v=59">
 </head>
 <body>
 <div class="app">

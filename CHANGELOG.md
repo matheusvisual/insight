@@ -3,6 +3,12 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.3.2] — 2026-12-14
+
+### Adicionado
+- **Consultor IA** (Anthropic Claude): chave API criptografada, chat de consultoria comercial/financeira/administrativa
+- Tools somente leitura nos relatórios do Insight (listar/consultar), com gráficos e exportação Excel na conversa
+
 ## [1.3.1] — 2026-12-14
 
 ### Corrigido
