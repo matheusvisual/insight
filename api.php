@@ -345,8 +345,22 @@ try {
             if ($threadId <= 0) {
                 $threadId = consultor_create_thread($uid, mb_substr($msg, 0, 60));
             }
+            $reportContext = is_array($input['report_context'] ?? null) ? $input['report_context'] : null;
+            if ($reportContext) {
+                $reportContext = [
+                    'id' => (int) ($reportContext['id'] ?? 0),
+                    'title' => mb_substr(trim((string) ($reportContext['title'] ?? '')), 0, 200),
+                    'tab' => mb_substr(trim((string) ($reportContext['tab'] ?? '')), 0, 80),
+                    'category' => mb_substr(trim((string) ($reportContext['category'] ?? '')), 0, 80),
+                    'filters' => array_slice(array_values(array_map('strval', (array) ($reportContext['filters'] ?? []))), 0, 30),
+                    'query' => is_array($reportContext['query'] ?? null) ? $reportContext['query'] : [],
+                ];
+                if ($reportContext['id'] <= 0) {
+                    $reportContext = null;
+                }
+            }
             consultor_save_message($threadId, 'user', $msg);
-            $result = consultor_chat($cleanHistory, $msg);
+            $result = consultor_chat($cleanHistory, $msg, $reportContext);
             if (!empty($result['ok'])) {
                 consultor_save_message(
                     $threadId,

@@ -3,6 +3,12 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.3.3] — 2026-12-14
+
+### Adicionado
+- Botão **IA** em todos os relatórios: abre modal de conversa focada naquele relatório (filtros/aba atuais)
+- Modal sticky: só fecha pelo botão **Fechar** (sem fechar no fundo nem no Esc)
+
 ## [1.3.2] — 2026-12-14
 
 ### Adicionado

@@ -67,7 +67,10 @@
     });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            $$('.modal.open').forEach(closeModal);
+            $$('.modal.open').forEach((m) => {
+                if (m.hasAttribute('data-modal-sticky')) return; // só fecha pelo botão Fechar
+                closeModal(m);
+            });
             document.body.classList.remove('sidebar-open');
         }
     });
@@ -4727,5 +4730,220 @@
         });
     }
 
-    window.Insight = { initConnections, initDashboard, initReportEditor, initReportView, initUsers, initCompanies, initConsultor, toast };
+    function initReportConsultor() {
+        const modal = $('#report-consultor-modal');
+        if (!modal) return;
+
+        const ctxEl = $('#report-consultor-context');
+        const reportEl = $('#report-data');
+        let ctx = {};
+        try { ctx = JSON.parse(ctxEl?.textContent || '{}'); } catch { ctx = {}; }
+        try {
+            const rd = JSON.parse(reportEl?.textContent || 'null');
+            if (rd) {
+                ctx = {
+                    ...ctx,
+                    id: rd.id ?? ctx.id,
+                    tab: rd.tab ?? ctx.tab,
+                    title: rd.title ?? ctx.title,
+                    category: rd.category ?? ctx.category,
+                    filters: rd.filters ?? ctx.filters,
+                    query: rd.query ?? ctx.query,
+                };
+            }
+        } catch { /* ignore */ }
+
+        const ready = !!ctx.ready;
+        const messagesEl = $('[data-report-consultor-messages]', modal);
+        const emptyEl = $('[data-report-consultor-empty]', modal);
+        const form = $('[data-report-consultor-form]', modal);
+        const input = $('[data-report-consultor-input]', modal);
+        const statusEl = $('[data-report-consultor-status]', modal);
+        const subEl = $('[data-report-consultor-sub]', modal);
+        let history = [];
+        let threadId = 0;
+        const charts = [];
+
+        if (subEl) {
+            subEl.textContent = ctx.title
+                ? `${ctx.title}${ctx.filters?.length ? ' · ' + ctx.filters[0] : ''}`
+                : 'Perguntas sobre este relatório';
+        }
+
+        const fmtCell = (v) => {
+            if (v === null || v === undefined) return '';
+            if (typeof v === 'number') {
+                return Number.isInteger(v)
+                    ? v.toLocaleString('pt-BR')
+                    : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            }
+            return String(v);
+        };
+
+        const mountArtifacts = (host, artifacts) => {
+            if (!artifacts?.length) return;
+            const wrap = document.createElement('div');
+            wrap.className = 'consultor-artifacts';
+            artifacts.forEach((art, idx) => {
+                if (art.type === 'chart' && art.data) {
+                    const box = document.createElement('div');
+                    box.className = 'consultor-artifact';
+                    const id = `rpt-consultor-chart-${Date.now()}-${idx}`;
+                    box.innerHTML = `<header><span>${escapeHtml(art.data.title || 'Gráfico')}</span></header>
+                        <div class="chart-wrap"><canvas id="${id}"></canvas></div>`;
+                    wrap.appendChild(box);
+                    const canvas = $('canvas', box);
+                    if (canvas && typeof Chart !== 'undefined') {
+                        const cfg = art.data;
+                        charts.push(new Chart(canvas, {
+                            type: cfg.type || 'bar',
+                            data: {
+                                labels: cfg.labels || [],
+                                datasets: (cfg.datasets || []).map((d, i) => ({
+                                    label: d.label || `Série ${i + 1}`,
+                                    data: d.data || [],
+                                    backgroundColor: d.backgroundColor || ['#0f172a', '#dc2626', '#059669', '#d97706', '#2563eb'][i % 5],
+                                    borderColor: '#0f172a',
+                                    borderWidth: 1,
+                                    tension: 0.25,
+                                })),
+                            },
+                            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
+                        }));
+                    }
+                    return;
+                }
+                if (art.type === 'table' && art.data) {
+                    const cols = art.data.columns || [];
+                    const rows = art.data.rows || [];
+                    const box = document.createElement('div');
+                    box.className = 'consultor-artifact';
+                    box.dataset.tableArt = '1';
+                    box._tableData = { columns: cols, rows };
+                    box.innerHTML = `<header>
+                        <span>${escapeHtml(art.data.title || 'Planilha')}</span>
+                        <button type="button" class="btn btn-ghost btn-sm" data-export-art-xlsx><i class="bi bi-file-earmark-excel"></i> Excel</button>
+                    </header>
+                    <div class="table-wrap" style="max-height:220px;overflow:auto">
+                        <table>
+                            <thead><tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead>
+                            <tbody>${rows.slice(0, 60).map((r) => `<tr>${(Array.isArray(r) ? r : cols.map((c) => r?.[c])).map((v) => {
+                                const num = v !== null && v !== '' && !isNaN(v) && isFinite(v);
+                                return `<td${num ? ' class="num"' : ''}>${escapeHtml(fmtCell(v))}</td>`;
+                            }).join('')}</tr>`).join('')}</tbody>
+                        </table>
+                    </div>`;
+                    wrap.appendChild(box);
+                }
+            });
+            host.appendChild(wrap);
+        };
+
+        const appendBubble = (role, content, artifacts = [], isError = false) => {
+            emptyEl?.remove();
+            const el = document.createElement('div');
+            el.className = `consultor-bubble is-${role}${isError ? ' is-error' : ''}`;
+            el.innerHTML = `<span class="meta">${role === 'user' ? 'Você' : (isError ? 'Erro' : 'Consultor')}</span>${escapeHtml(content)}`;
+            if (role === 'assistant') mountArtifacts(el, artifacts);
+            messagesEl.appendChild(el);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        };
+
+        messagesEl?.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-export-art-xlsx]');
+            if (!btn) return;
+            const wrap = btn.closest('[data-table-art]');
+            if (typeof XLSX === 'undefined') return toast('Biblioteca Excel não carregou.', 'error');
+            try {
+                const data = wrap?._tableData || { columns: [], rows: [] };
+                const ws = XLSX.utils.aoa_to_sheet([data.columns || [], ...(data.rows || [])]);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'Consultor');
+                XLSX.writeFile(wb, 'consultor-relatorio.xlsx', { compression: true });
+                toast('Excel gerado.');
+            } catch {
+                toast('Não foi possível exportar.', 'error');
+            }
+        });
+
+        const openChat = () => {
+            if (!ready) {
+                toast('Configure a chave Anthropic em Consultor IA.', 'error');
+                return;
+            }
+            openModal(modal);
+            setTimeout(() => input?.focus(), 120);
+        };
+
+        $$('[data-open-report-consultor]').forEach((btn) => {
+            btn.addEventListener('click', openChat);
+        });
+
+        form?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const message = (input?.value || '').trim();
+            if (!message) return;
+            if (!ready) return toast('Consultor não configurado.', 'error');
+
+            appendBubble('user', message);
+            history.push({ role: 'user', content: message });
+            input.value = '';
+            const typing = document.createElement('div');
+            typing.className = 'consultor-typing';
+            typing.innerHTML = '<i class="bi bi-arrow-repeat spin"></i> Analisando este relatório…';
+            messagesEl.appendChild(typing);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+
+            const sendBtn = $('[data-report-consultor-send]', modal);
+            setLoading(sendBtn, true, '…');
+            const res = await api('consultor_chat', {
+                message,
+                history: history.slice(0, -1),
+                thread_id: threadId || undefined,
+                report_context: {
+                    id: ctx.id,
+                    title: ctx.title,
+                    tab: ctx.tab,
+                    category: ctx.category,
+                    filters: ctx.filters,
+                    query: ctx.query,
+                },
+            });
+            typing.remove();
+            setLoading(sendBtn, false);
+
+            if (!res.ok) {
+                appendBubble('assistant', res.error || 'Falha na consulta.', [], true);
+                history.pop();
+                return;
+            }
+            threadId = res.thread_id || threadId;
+            const reply = res.reply || '(sem resposta)';
+            history.push({ role: 'assistant', content: reply });
+            appendBubble('assistant', reply, res.artifacts || []);
+            if (statusEl) {
+                statusEl.textContent = (res.tool_trace?.length ? `${res.tool_trace.length} consulta(s) · ` : '')
+                    + `tokens ${res.usage?.input_tokens || 0}/${res.usage?.output_tokens || 0}`;
+            }
+        });
+
+        input?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                form.requestSubmit();
+            }
+        });
+    }
+
+    window.Insight = {
+        initConnections,
+        initDashboard,
+        initReportEditor,
+        initReportView: () => { initReportView(); initReportConsultor(); },
+        initReportConsultor,
+        initUsers,
+        initCompanies,
+        initConsultor,
+        toast,
+    };
 })();

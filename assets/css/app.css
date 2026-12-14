@@ -1922,3 +1922,9 @@ button.mix-chip:hover:not(:disabled) {
     .consultor-config-form .form-grid { grid-template-columns: 1fr; }
     .consultor-composer { grid-template-columns: 1fr; }
 }
+
+.consultor-report-dialog { width: min(960px, 96vw); max-height: min(90vh, 860px); display: flex; flex-direction: column; }
+.consultor-report-body { display: flex; flex-direction: column; gap: 0; padding: 0 !important; min-height: 420px; }
+.consultor-report-body .consultor-messages { max-height: min(48vh, 440px); }
+.consultor-report-body .consultor-composer { border-radius: 0; }
+#report-consultor-modal .modal-backdrop { cursor: default; }

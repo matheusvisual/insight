@@ -1,6 +1,11 @@
 <?php
 require __DIR__ . '/app/bootstrap.php';
+require_once __DIR__ . '/app/consultor.php';
 require_login();
+
+consultor_ensure_schema();
+$consultorCfg = consultor_config();
+$consultorReady = !empty($consultorCfg['enabled']) && !empty($consultorCfg['has_api_key']);
 
 $id = (int) ($_GET['id'] ?? 0);
 $stmt = db()->prepare('SELECT * FROM reports WHERE id = ?');
@@ -89,6 +94,11 @@ require __DIR__ . '/app/partials/header.php';
                 <?= e($report['category']) ?>
             </span>
         <?php endif; ?>
+        <button type="button" class="btn btn-soft btn-sm" data-open-report-consultor
+                title="<?= $consultorReady ? 'Perguntar à IA sobre este relatório' : 'Configure o Consultor IA (chave Anthropic)' ?>"
+                <?= $consultorReady ? '' : 'disabled' ?>>
+            <i class="bi bi-robot"></i> IA
+        </button>
         <?php if (is_admin()): ?>
             <a href="report_edit.php?id=<?= $id ?>" class="btn btn-ghost btn-sm"><i class="bi bi-pencil"></i> Editar</a>
         <?php endif; ?>
@@ -418,6 +428,11 @@ require __DIR__ . '/app/partials/header.php';
                 <div class="columns-list" data-columns-list></div>
             </div>
         </div>
+        <button type="button" class="btn btn-soft btn-sm" data-open-report-consultor
+                title="<?= $consultorReady ? 'Consultor IA deste relatório' : 'Configure o Consultor IA' ?>"
+                <?= $consultorReady ? '' : 'disabled' ?>>
+            <i class="bi bi-robot"></i> IA
+        </button>
         <button type="button" class="btn btn-success btn-sm" data-export-xlsx title="Exporta o grid com as colunas marcadas, filtro e ordenação da tela"><i class="bi bi-file-earmark-excel"></i> Excel</button>
         <button type="button" class="btn btn-danger btn-sm" data-export-pdf title="Exporta o grid com as colunas marcadas"><i class="bi bi-file-earmark-pdf"></i> PDF</button>
         <a href="export.php?<?= e($exportQuery) ?>" class="btn btn-ghost btn-sm" title="Todos os registros, sem limite da tela"><i class="bi bi-filetype-csv"></i> CSV</a>
@@ -704,13 +719,67 @@ require __DIR__ . '/app/partials/header.php';
 </div>
 
 <?php
+$consultorFilters = $filterSummary ?? [];
+if (!$consultorFilters && !empty($request['params']['data_inicio'])) {
+    $consultorFilters[] = ($request['params']['data_inicio'] ?? '') . ' a ' . ($request['params']['data_fim'] ?? '');
+}
+?>
+<script type="application/json" id="report-consultor-context"><?= json_encode([
+    'ready' => $consultorReady,
+    'id' => $id,
+    'tab' => $activeTabSlug,
+    'title' => $report['title'] . ($activeTab ? ' · ' . $activeTab['title'] : ''),
+    'category' => $report['category'] ?? '',
+    'filters' => $consultorFilters,
+    'query' => [
+        'c' => $request['choices'] ?? [],
+        'p' => $request['params'] ?? [],
+        'b' => $request['connections'] ?? [],
+        'e' => $request['companies'] ?? [],
+    ],
+], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+
+<div class="modal" id="report-consultor-modal" data-modal-sticky aria-hidden="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog modal-xl consultor-report-dialog">
+        <div class="modal-header">
+            <div>
+                <h2><i class="bi bi-robot"></i> Consultor IA</h2>
+                <p class="muted" data-report-consultor-sub>Perguntas sobre este relatório</p>
+            </div>
+        </div>
+        <div class="modal-body consultor-report-body">
+            <div class="consultor-messages" data-report-consultor-messages>
+                <div class="consultor-empty" data-report-consultor-empty>
+                    <i class="bi bi-lightbulb"></i>
+                    <p>Pergunte sobre os números, tendências e melhorias deste relatório com os filtros atuais.</p>
+                </div>
+            </div>
+            <form class="consultor-composer" data-report-consultor-form>
+                <textarea rows="2" placeholder="Ex.: O que esses números indicam? Onde posso melhorar?" data-report-consultor-input></textarea>
+                <button type="submit" class="btn btn-primary" data-report-consultor-send>
+                    <i class="bi bi-send-fill"></i> Enviar
+                </button>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <span class="muted" data-report-consultor-status></span>
+            <div class="spacer"></div>
+            <button type="button" class="btn btn-primary" data-modal-close>Fechar</button>
+        </div>
+    </div>
+</div>
+
+<?php
+$extraScripts = [
+    'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',
+    'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+];
 if ($result) {
-    $extraScripts = [
-        'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',
-        'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
-        'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
-        'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js',
-    ];
+    $extraScripts[] = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
+    $extraScripts[] = 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js';
     $inlineScript = 'Insight.initReportView();';
+} else {
+    $inlineScript = 'Insight.initReportConsultor();';
 }
 require __DIR__ . '/app/partials/footer.php';

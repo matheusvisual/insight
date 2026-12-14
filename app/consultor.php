@@ -417,9 +417,10 @@ function consultor_parse_artifacts(string $text): array
 
 /**
  * @param list<array{role:string,content:string}> $history
+ * @param array<string,mixed>|null $reportContext Contexto do relatório aberto (id, title, tab, query, filters)
  * @return array{ok:bool,reply?:string,artifacts?:list,usage?:array,error?:string,tool_trace?:list}
  */
-function consultor_chat(array $history, string $userMessage): array
+function consultor_chat(array $history, string $userMessage, ?array $reportContext = null): array
 {
     $config = consultor_config();
     if (!$config['enabled']) {
@@ -428,6 +429,32 @@ function consultor_chat(array $history, string $userMessage): array
     $apiKey = consultor_api_key($config);
     if ($apiKey === '') {
         return ['ok' => false, 'error' => 'Configure a chave API da Anthropic (admin).'];
+    }
+
+    $system = consultor_system_prompt();
+    if ($reportContext && !empty($reportContext['id'])) {
+        $rid = (int) $reportContext['id'];
+        $title = (string) ($reportContext['title'] ?? '');
+        $tab = (string) ($reportContext['tab'] ?? '');
+        $cat = (string) ($reportContext['category'] ?? '');
+        $filters = $reportContext['filters'] ?? [];
+        $filtersTxt = is_array($filters) ? implode(' · ', array_map('strval', $filters)) : '';
+        $query = is_array($reportContext['query'] ?? null) ? $reportContext['query'] : [];
+        $p = is_array($query['p'] ?? null) ? $query['p'] : [];
+        $inicio = (string) ($p['data_inicio'] ?? '');
+        $fim = (string) ($p['data_fim'] ?? '');
+        $periodoLabel = (string) (($query['c']['periodo'] ?? '') ?: '');
+        $cids = is_array($query['b'] ?? null) ? array_values(array_map('intval', $query['b'])) : [];
+        $system .= "\n\nCONTEXTO DO RELATÓRIO ABERTO (prioridade máxima):\n"
+            . "- report_id={$rid}\n"
+            . "- título={$title}\n"
+            . "- categoria={$cat}\n"
+            . "- aba={$tab}\n"
+            . "- filtros da tela: {$filtersTxt}\n"
+            . "- data_inicio={$inicio} data_fim={$fim} periodo_label={$periodoLabel}\n"
+            . '- connection_ids=' . json_encode($cids, JSON_UNESCAPED_UNICODE) . "\n"
+            . "Ao responder, foque neste relatório. Prefira a tool consultar_relatorio com este report_id, "
+            . "a aba atual (se houver), as datas e conexões acima. Só use outros relatórios se o usuário pedir comparação.";
     }
 
     $messages = [];
@@ -450,7 +477,7 @@ function consultor_chat(array $history, string $userMessage): array
         $payload = [
             'model' => $config['model'],
             'max_tokens' => 4096,
-            'system' => consultor_system_prompt(),
+            'system' => $system,
             'tools' => consultor_tools_schema(),
             'messages' => $messages,
         ];
