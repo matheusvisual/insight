@@ -3735,7 +3735,8 @@
             }
             if (colIdx('ExibeVendasPorMarketplaceResumo') >= 0) {
                 const prefer = [
-                    'Banco', 'IdMarketplace', 'NomeMarketplace', 'CNPJMarketplace', 'QtdeVendas', 'QtdeItens', 'Quantidade',
+                    'Banco', 'Empresa unificada', 'IdMarketplace', 'NomeMarketplace', 'CNPJMarketplace',
+                    'QtdeVendas', 'QtdeItens', 'Quantidade',
                     'ValorTotal', 'TotalCusto', 'Lucro', 'MargemPct', 'TicketMedio', 'ValorComissao',
                 ];
                 const picked = prefer.map(colIdx).filter((i) => i >= 0);
@@ -3743,7 +3744,7 @@
             }
             if (colIdx('ExibeVendasPorMarketplaceAnalitico') >= 0) {
                 const prefer = [
-                    'Banco', 'NomeMarketplace', 'CodigoVenda', 'DataFinalizacao', 'RazaoCliente', 'Vendedor',
+                    'Banco', 'Empresa unificada', 'NomeMarketplace', 'CodigoVenda', 'DataFinalizacao', 'RazaoCliente', 'Vendedor',
                     'TipoLinha', 'CodigoProduto', 'Descricao', 'Secao', 'GrupoProduto',
                     'Quantidade', 'ValorUnitario', 'ValorTotal', 'ValorComissao', 'ValorFinalPagamentos',
                 ];
@@ -4009,9 +4010,9 @@
                                         : colIdx('ExibeVendasPorCanalAnalitico') >= 0
                                             ? ['DescricaoCanalVenda', 'Vendedor', 'RazaoCliente', 'Secao', 'GrupoProduto', 'Banco']
                                     : colIdx('ExibeVendasPorMarketplaceResumo') >= 0
-                                        ? ['NomeMarketplace', 'IdMarketplace', 'Banco']
+                                        ? ['NomeMarketplace', 'Empresa unificada', 'IdMarketplace', 'Banco']
                                         : colIdx('ExibeVendasPorMarketplaceAnalitico') >= 0
-                                            ? ['NomeMarketplace', 'Vendedor', 'RazaoCliente', 'Secao', 'GrupoProduto', 'Banco']
+                                            ? ['NomeMarketplace', 'Empresa unificada', 'Vendedor', 'RazaoCliente', 'Secao', 'GrupoProduto', 'Banco']
                                     : isReceitasDetalhe
                                         ? ['RazaoCliente', 'Vendedor', 'CanalVenda', 'Periodo', 'Banco']
                                         : isDespesasDetalhe

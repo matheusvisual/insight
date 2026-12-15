@@ -173,6 +173,7 @@ $sqlAnalitico = $sqlAnaliticoBase . "\nORDER BY NomeMarketplace, CodigoVenda, Ti
 
 $sqlResumo = sql_clean(<<<SQL
 SELECT
+    x.Empresa,
     x.IdMarketplace,
     CAST(IFNULL(MAX(x.NomeMarketplace), 'Venda loja física') AS CHAR CHARACTER SET utf8mb4) AS NomeMarketplace,
     CAST(IFNULL(MAX(x.CNPJMarketplace), '') AS CHAR CHARACTER SET utf8mb4) AS CNPJMarketplace,
@@ -195,7 +196,7 @@ SELECT
 FROM (
 {$sqlAnaliticoBase}
 ) AS x
-GROUP BY x.IdMarketplace, x.NomeMarketplace
+GROUP BY x.Empresa, x.IdMarketplace, x.NomeMarketplace
 ORDER BY ValorTotal DESC, NomeMarketplace
 SQL);
 

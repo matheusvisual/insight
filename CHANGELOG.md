@@ -3,6 +3,11 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.3.5] — 2026-12-15
+
+### Corrigido
+- **Vendas por Marketplace**: resumo passa a trazer **Empresa unificada** (agrupa por empresa)
+
 ## [1.3.4] — 2026-12-15
 
 ### Adicionado
@@ -86,6 +91,7 @@ Versionamento semântico: `MAJOR.MINOR.PATCH`.
 - Atualizador automático via GitHub (preserva usuários, conexões e `data/`)
 - Arquivo `VERSION` e changelog
 
+[1.3.5]: https://github.com/matheusvisual/insight/releases/tag/v1.3.5
 [1.3.4]: https://github.com/matheusvisual/insight/releases/tag/v1.3.4
 [1.3.3]: https://github.com/matheusvisual/insight/releases/tag/v1.3.3
 [1.3.2]: https://github.com/matheusvisual/insight/releases/tag/v1.3.2
