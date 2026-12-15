@@ -3,6 +3,12 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 Versionamento semântico: `MAJOR.MINOR.PATCH`.
 
+## [1.3.4] — 2026-12-15
+
+### Adicionado
+- Relatório **Vendas por Canal** (resumo + analítico)
+- Relatório **Vendas por Marketplace** (resumo + analítico; sem marketplace = *Venda loja física*)
+
 ## [1.3.3] — 2026-12-14
 
 ### Adicionado
@@ -80,6 +86,11 @@ Versionamento semântico: `MAJOR.MINOR.PATCH`.
 - Atualizador automático via GitHub (preserva usuários, conexões e `data/`)
 - Arquivo `VERSION` e changelog
 
+[1.3.4]: https://github.com/matheusvisual/insight/releases/tag/v1.3.4
+[1.3.3]: https://github.com/matheusvisual/insight/releases/tag/v1.3.3
+[1.3.2]: https://github.com/matheusvisual/insight/releases/tag/v1.3.2
+[1.3.1]: https://github.com/matheusvisual/insight/releases/tag/v1.3.1
+[1.3.0]: https://github.com/matheusvisual/insight/releases/tag/v1.3.0
 [1.2.0]: https://github.com/matheusvisual/insight/releases/tag/v1.2.0
 [1.1.2]: https://github.com/matheusvisual/insight/releases/tag/v1.1.2
 [1.1.1]: https://github.com/matheusvisual/insight/releases/tag/v1.1.1

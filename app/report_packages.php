@@ -44,6 +44,8 @@ function report_packages_catalog(): array
                 '_seed_eficiencia_estoque.php',
                 '_seed_curva_abc_clientes.php',
                 '_seed_vendas_por_cliente.php',
+                '_seed_vendas_por_canal.php',
+                '_seed_vendas_por_marketplace.php',
                 '_seed_receitas_despesas.php',
             ],
         ],
@@ -203,6 +205,8 @@ function report_package_title_keys(string $package): array
         'Eficiência de Estoque' => 'mycommerce:eficiencia_estoque',
         'Curva ABC Clientes' => 'mycommerce:curva_abc_clientes',
         'Vendas por Cliente' => 'mycommerce:vendas_por_cliente',
+        'Vendas por Canal' => 'mycommerce:vendas_por_canal',
+        'Vendas por Marketplace' => 'mycommerce:vendas_por_marketplace',
         'Receitas × Despesas' => 'mycommerce:receitas_despesas',
     ];
 }

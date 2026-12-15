@@ -3716,6 +3716,40 @@
                 const picked = prefer.map(colIdx).filter((i) => i >= 0);
                 return picked.length ? picked : columns.map((_, i) => i);
             }
+            if (colIdx('ExibeVendasPorCanalResumo') >= 0) {
+                const prefer = [
+                    'Banco', 'CodigoCanalVenda', 'DescricaoCanalVenda', 'QtdeVendas', 'QtdeItens', 'Quantidade',
+                    'ValorTotal', 'TotalCusto', 'Lucro', 'MargemPct', 'TicketMedio', 'ValorComissao',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeVendasPorCanalAnalitico') >= 0) {
+                const prefer = [
+                    'Banco', 'DescricaoCanalVenda', 'CodigoVenda', 'DataFinalizacao', 'RazaoCliente', 'Vendedor',
+                    'TipoLinha', 'CodigoProduto', 'Descricao', 'Secao', 'GrupoProduto',
+                    'Quantidade', 'ValorUnitario', 'ValorTotal', 'ValorComissao', 'ValorFinalPagamentos',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeVendasPorMarketplaceResumo') >= 0) {
+                const prefer = [
+                    'Banco', 'IdMarketplace', 'NomeMarketplace', 'CNPJMarketplace', 'QtdeVendas', 'QtdeItens', 'Quantidade',
+                    'ValorTotal', 'TotalCusto', 'Lucro', 'MargemPct', 'TicketMedio', 'ValorComissao',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
+            if (colIdx('ExibeVendasPorMarketplaceAnalitico') >= 0) {
+                const prefer = [
+                    'Banco', 'NomeMarketplace', 'CodigoVenda', 'DataFinalizacao', 'RazaoCliente', 'Vendedor',
+                    'TipoLinha', 'CodigoProduto', 'Descricao', 'Secao', 'GrupoProduto',
+                    'Quantidade', 'ValorUnitario', 'ValorTotal', 'ValorComissao', 'ValorFinalPagamentos',
+                ];
+                const picked = prefer.map(colIdx).filter((i) => i >= 0);
+                return picked.length ? picked : columns.map((_, i) => i);
+            }
             if (colIdx('ExibeReceitasDespesas') >= 0) {
                 const prefer = [
                     'Banco', 'Periodo', 'QtdeVendas', 'ValorVendas', 'QtdeDespesas', 'TotalDespesas', 'Saldo', 'ResultadoPct',
@@ -3970,6 +4004,14 @@
                                 ? ['Apuracao', 'AnoMes', 'Banco']
                                 : isReceitasDespesas
                                     ? ['Periodo', 'AnoMes', 'Banco']
+                                    : colIdx('ExibeVendasPorCanalResumo') >= 0
+                                        ? ['DescricaoCanalVenda', 'CodigoCanalVenda', 'Banco']
+                                        : colIdx('ExibeVendasPorCanalAnalitico') >= 0
+                                            ? ['DescricaoCanalVenda', 'Vendedor', 'RazaoCliente', 'Secao', 'GrupoProduto', 'Banco']
+                                    : colIdx('ExibeVendasPorMarketplaceResumo') >= 0
+                                        ? ['NomeMarketplace', 'IdMarketplace', 'Banco']
+                                        : colIdx('ExibeVendasPorMarketplaceAnalitico') >= 0
+                                            ? ['NomeMarketplace', 'Vendedor', 'RazaoCliente', 'Secao', 'GrupoProduto', 'Banco']
                                     : isReceitasDetalhe
                                         ? ['RazaoCliente', 'Vendedor', 'CanalVenda', 'Periodo', 'Banco']
                                         : isDespesasDetalhe
@@ -4012,6 +4054,9 @@
             ?? (isDre ? valueCols.find((i) => /^valor$/i.test(columns[i])) : null)
             ?? (isResumoFinanceiro ? valueCols.find((i) => /^vendas$/i.test(columns[i])) : null)
             ?? (isReceitasDespesas ? valueCols.find((i) => /^valorvendas$/i.test(columns[i])) : null)
+            ?? (colIdx('ExibeVendasPorCanalResumo') >= 0 || colIdx('ExibeVendasPorCanalAnalitico') >= 0
+                || colIdx('ExibeVendasPorMarketplaceResumo') >= 0 || colIdx('ExibeVendasPorMarketplaceAnalitico') >= 0
+                ? valueCols.find((i) => /^valortotal$/i.test(columns[i])) : null)
             ?? (isReceitasDetalhe ? valueCols.find((i) => /^valorvendas$/i.test(columns[i])) : null)
             ?? (isDespesasDetalhe ? valueCols.find((i) => /^valorpago$/i.test(columns[i])) : null)
             ?? (isNotasFiscais ? valueCols.find((i) => /^valortotalproduto$/i.test(columns[i])) : null)
